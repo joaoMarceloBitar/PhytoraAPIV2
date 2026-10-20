@@ -2,6 +2,7 @@ import fs from 'node:fs';
 
 import { criarApp } from './app';
 import { env } from './config/env';
+import { db } from './db/knex';
 import { pythonWorker } from './infra/python-worker';
 
 function garantirDiretoriosDeRuntime(): void {
@@ -36,6 +37,15 @@ async function bootstrap(): Promise<void> {
   validarWorkerPython();
 
   try {
+    await db.raw('select 1');
+  } catch (erro) {
+    console.error('\nERRO: não foi possível conectar ao banco de dados.');
+    console.error(`${env.DB.host}:${env.DB.port} — ${(erro as Error).message}`);
+    console.error('\nO container está de pé? Rode: npm run db:up');
+    process.exit(1);
+  }
+
+  try {
     await pythonWorker.iniciar();
   } catch (erro) {
     console.error('\nNão foi possível iniciar a API.');
@@ -48,6 +58,7 @@ async function bootstrap(): Promise<void> {
   app.listen(env.PORT, () => {
     console.log(`\nServidor rodando em: http://localhost:${env.PORT}`);
     console.log(`Endpoint de inferência: POST http://localhost:${env.PORT}/infer`);
+    console.log(`Autenticação: http://localhost:${env.PORT}/auth/*`);
     console.log('\nCampo esperado no multipart/form-data:');
     console.log('image');
   });

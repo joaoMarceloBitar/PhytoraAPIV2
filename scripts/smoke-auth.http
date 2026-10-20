@@ -1,0 +1,91 @@
+# Roteiro de teste manual da autenticação (etapa 2).
+#
+# Abra no VS Code com a extensão "REST Client" (humao.rest-client) e clique em
+# "Send Request" acima de cada bloco, NA ORDEM. As respostas de registrar/login/
+# refresh alimentam as variáveis dos blocos seguintes.
+#
+# Antes: npm run db:up && npm run migrate && npm run seed && npm run dev
+# Para repetir do zero: npm run db:reset && npm run migrate && npm run seed
+
+@base = http://localhost:3080
+
+### 1. Cadastro → 201 + tokens (email é normalizado para minúsculas)
+# @name registrar
+POST {{base}}/auth/registrar
+Content-Type: application/json
+
+{
+  "nome": "Maria Teste",
+  "email": "  Maria@Teste.com ",
+  "senha": "senhaforte123",
+  "device_id": "aparelho-1"
+}
+
+### 2. Cadastro com email repetido → 409
+POST {{base}}/auth/registrar
+Content-Type: application/json
+
+{ "nome": "Outra", "email": "maria@teste.com", "senha": "senhaforte123", "device_id": "x" }
+
+### 3. Cadastro inválido → 400 com detalhes por campo
+POST {{base}}/auth/registrar
+Content-Type: application/json
+
+{ "nome": "M", "email": "nao-email", "senha": "123" }
+
+### 4. Login com senha errada → 401 "Email ou senha inválidos."
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "maria@teste.com", "senha": "errada", "device_id": "aparelho-1" }
+
+### 5. Perfil com o access token → 200
+GET {{base}}/auth/me
+Authorization: Bearer {{registrar.response.body.access_token}}
+
+### 6. Perfil sem token → 401
+GET {{base}}/auth/me
+
+### 7. Refresh → 200 + par NOVO (o token usado deixa de valer)
+# @name refresh
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refresh_token": "{{registrar.response.body.refresh_token}}" }
+
+### 8. REUSO do token antigo → 401 e a sessão inteira é derrubada
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refresh_token": "{{registrar.response.body.refresh_token}}" }
+
+### 9. Até o token novo do passo 7 deixa de valer → 401
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refresh_token": "{{refresh.response.body.refresh_token}}" }
+
+### 10. Login → 200 (substitui a sessão do aparelho-1)
+# @name login
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "maria@teste.com", "senha": "senhaforte123", "device_id": "aparelho-1" }
+
+### 11. Logout → 204
+POST {{base}}/auth/logout
+Content-Type: application/json
+
+{ "refresh_token": "{{login.response.body.refresh_token}}" }
+
+### 12. Refresh depois do logout → 401
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refresh_token": "{{login.response.body.refresh_token}}" }
+
+# Expiração do access token: ponha ACCESS_TOKEN_MINUTOS=0.5 no .env, reinicie,
+# rode o passo 10 e espere 30s antes de um GET /auth/me → 401 "Token expirado."
+#
+# Conferir as sessões no banco:
+#   docker exec phytora-db psql -U phytora -d phytora -c "select device_id, expira_em from sessao"

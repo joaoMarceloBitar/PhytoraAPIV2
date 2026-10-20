@@ -140,8 +140,8 @@ Sem mudanças de arquitetura nesta atualização — mantém a CNN atual (4 doen
 Cada etapa é testável isoladamente antes de seguir para a próxima:
 
 0. ✅ **Concluída** — Reestruturar `PhytoraAPI` em camadas + migrar para TypeScript (preservando `/infer` intacto, validado por smoke test manual)
-1. Configurar Postgres+PostGIS via Docker Compose + Knex (migrations de todas as entidades, seeds de culturas/doenças/estações INMET)
-2. Sistema de contas e autenticação (cadastro, login, refresh rotativo, middleware de auth) + DTOs Zod
+1. ✅ **Concluída** — Configurar Postgres+PostGIS via Docker Compose + Knex (migrations de todas as entidades, seeds de culturas/doenças/estações INMET)
+2. ✅ **Concluída na API** (app implementado, falta validar no emulador) — Sistema de contas e autenticação (cadastro, login, refresh rotativo, middleware de auth) + DTOs Zod
 3. Migrar o app mobile de Expo Go para dev client (habilita os passos seguintes)
 4. CRUD de Terrenos e Culturas Plantadas (API + telas no app)
 5. Adaptar o fluxo de inferência existente para persistir `Registro_Doenca` (upload de foto para disco local via storage abstraído)
@@ -149,6 +149,40 @@ Cada etapa é testável isoladamente antes de seguir para a próxima:
 7. Integração com mapa no app (`react-native-maps`, exibir registros)
 8. Integração com a API do INMET + lógica de cálculo de zona de risco
 9. Sistema de notificações (geração no backend + `expo-notifications` no app)
+
+## 5.1 Decisões tomadas durante a implementação
+
+Registradas aqui porque complementam ou ajustam o plano original.
+
+### Etapa 0 — TypeScript e camadas
+
+- **Camada `infra/`** acrescentada (ver nota na seção 3): I/O externo não é `services/` nem `repositories/`.
+- **Worker Python virou arquivo real** (`python/inference_worker.py`). Antes, o `server.js` guardava o código Python como string e reescrevia o arquivo a cada boot, duplicando a definição da CNN em dois lugares.
+
+### Etapa 1 — Banco de dados
+
+- **Chaves primárias em UUID** (`gen_random_uuid()`), não inteiros sequenciais. Os `id_registro` circulam publicamente no feed do mapa; id sequencial permitiria enumerar registros e usuários de terceiros.
+- **`doenca.chave_modelo`** — coluna nova, não prevista no modelo original. Guarda a classe exata devolvida pela CNN (`ferrugem`, `mancha_alvo`, ...) separada do nome de exibição (`Ferrugem Asiática`). Sem ela, a etapa 5 teria que adivinhar a correspondência por manipulação de string.
+- **`registro_doenca.id_doenca` é anulável** — o modelo tem uma classe `saudavel`, que não é doença. Folha saudável vira registro com `id_doenca` nulo (evidência de ausência), em vez de uma linha artificial "saudável" na tabela de doenças.
+- **Só a soja tem doenças cadastradas** — é a única cultura com modelo treinado. Inventar listas de doenças para arroz/milho/trigo/fumo seria dado fictício.
+- **Estações do INMET: Brasil inteiro (674), não só o RS.** Um terreno perto da divisa pode ter a estação mais próxima em SC ou em outro estado; o custo de 674 linhas é irrelevante e a restrição por UF seria artificial.
+- **Porta 5433 no host** para o container, porque a máquina de desenvolvimento já tem um PostgreSQL 17 nativo ocupando a 5432 — com as duas na mesma porta, a conexão ia para o servidor errado e falhava a autenticação.
+- **A migration do PostGIS não tem rollback.** A imagem `postgis/postgis` cria objetos próprios (schemas `tiger`, `topology`) que dependem da extensão, então o `DROP EXTENSION` falha e forçar com `CASCADE` destruiria o que a migration não criou. Para zerar de verdade: `npm run db:reset`.
+- **`.env` carregado por caminho absoluto**, não pelo diretório atual: o CLI do Knex troca o working directory para `src/db/`, então o `dotenv/config` padrão não encontrava o arquivo e a API caía silenciosamente nos valores default.
+- **Consultas espaciais sempre com cast `::geography`** — `ST_Distance` sobre `geometry(4326)` devolve graus, não metros, e o erro passa despercebido. Documentado no README da API.
+
+### Etapa 2 — Autenticação
+
+- **Refresh token é opaco, não JWT**: 32 bytes aleatórios, guardado no banco como **SHA-256** (não bcrypt). Token aleatório e longo não sofre força bruta, e o hash determinístico permite buscar a sessão por índice (`WHERE refresh_token_hash = ?`).
+- **Detecção de reuso**: a `sessao` guarda também `refresh_token_hash_anterior`. Se um token já rotacionado for apresentado de novo, a sessão inteira é derrubada (indício de roubo). Coluna incluída editando a migration da etapa 1 diretamente, já que ela nunca foi commitada — exige `npm run db:reset`.
+- **Expiração deslizante**: cada refresh estende `expira_em` por mais 30 dias. Quem usa o app ao menos uma vez por mês nunca precisa logar de novo.
+- **Uma sessão por dispositivo**: login com um `device_id` que já tem sessão substitui a anterior. Sessões expiradas do usuário são apagadas no login.
+- **`GET /auth/me`** acrescentado (não estava na lista de endpoints): o app confirma quem está logado e atualiza o nome em cache.
+- **`/infer` continua público**: o modo convidado do app ("Análise Rápida" sem conta, que diagnostica mas não salva) continua existindo, e o endpoint será substituído por `/registros` na etapa 5.
+- **Login sempre responde "email ou senha inválidos"**, sem revelar qual dos dois errou. Cadastro com email repetido responde 409.
+- **Senha entre 8 e 72 bytes** — o bcrypt ignora silenciosamente o que passa de 72 bytes.
+- **A API recusa subir sem `JWT_SECRET`** no `.env` (validação via Zod no boot), em vez de cair num default inseguro.
+- **Adiados**: rate limit de tentativas de login (ambiente só local por enquanto) e testes automatizados — validação por roteiro manual em `scripts/smoke-auth.http`.
 
 ## 6. Perguntas em aberto
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 import multer from 'multer';
 
 import { env } from '../config/env';
+import { ErroHttp } from '../erros';
 
 const storage = multer.diskStorage({
   destination(_req, _file, cb) {
@@ -23,7 +24,7 @@ export const upload = multer({
   },
   fileFilter(_req, file, cb) {
     if (!env.MIMETYPES_PERMITIDOS.includes(file.mimetype)) {
-      cb(new Error('Formato inválido. Envie uma imagem JPEG, PNG, WEBP ou BMP.'));
+      cb(new ErroHttp(400, 'Formato inválido. Envie uma imagem JPEG, PNG, WEBP ou BMP.'));
       return;
     }
 
