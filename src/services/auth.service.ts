@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 
 import type {
+  AtualizarPerfilInput,
   AuthOutput,
   LoginInput,
   RefreshOutput,
@@ -18,6 +19,7 @@ import {
   salvarSessaoDoDispositivo,
 } from '../repositories/sessao.repository';
 import {
+  atualizarModoAnonimo,
   buscarUsuarioPorEmail,
   buscarUsuarioPorId,
   criarUsuario,
@@ -44,6 +46,7 @@ function paraUsuarioOutput(usuario: Usuario): UsuarioOutput {
     id_user: usuario.id_user,
     nome: usuario.nome,
     email: usuario.email,
+    modo_anonimo: usuario.modo_anonimo,
   };
 }
 
@@ -78,6 +81,7 @@ export async function registrar(dados: RegistrarInput): Promise<AuthOutput> {
       nome: dados.nome,
       email: dados.email,
       senha_hash: senhaHash,
+      modo_anonimo: dados.modo_anonimo,
     });
   } catch (erro) {
     // Dois cadastros simultâneos com o mesmo email passam pela checagem acima;
@@ -159,4 +163,16 @@ export async function buscarPerfil(idUser: string): Promise<UsuarioOutput> {
     throw new ErroNaoAutorizado('Usuário não encontrado.');
   }
   return paraUsuarioOutput(usuario);
+}
+
+/**
+ * Muda o modo anônimo da conta. Vale para todos os registros da pessoa, antigos
+ * e novos, porque a exibição lê a configuração da conta na hora de mostrar.
+ */
+export async function atualizarPerfil(
+  idUser: string,
+  dados: AtualizarPerfilInput,
+): Promise<UsuarioOutput> {
+  await atualizarModoAnonimo(idUser, dados.modo_anonimo);
+  return buscarPerfil(idUser);
 }

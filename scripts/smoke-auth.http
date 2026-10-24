@@ -18,14 +18,15 @@ Content-Type: application/json
   "nome": "Maria Teste",
   "email": "  Maria@Teste.com ",
   "senha": "senhaforte123",
-  "device_id": "aparelho-1"
+  "device_id": "aparelho-1",
+  "modo_anonimo": true
 }
 
 ### 2. Cadastro com email repetido → 409
 POST {{base}}/auth/registrar
 Content-Type: application/json
 
-{ "nome": "Outra", "email": "maria@teste.com", "senha": "senhaforte123", "device_id": "x" }
+{ "nome": "Outra", "email": "maria@teste.com", "senha": "senhaforte123", "device_id": "x", "modo_anonimo": true }
 
 ### 3. Cadastro inválido → 400 com detalhes por campo
 POST {{base}}/auth/registrar

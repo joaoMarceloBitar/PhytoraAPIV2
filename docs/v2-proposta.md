@@ -141,14 +141,16 @@ Cada etapa é testável isoladamente antes de seguir para a próxima:
 
 0. ✅ **Concluída** — Reestruturar `PhytoraAPI` em camadas + migrar para TypeScript (preservando `/infer` intacto, validado por smoke test manual)
 1. ✅ **Concluída** — Configurar Postgres+PostGIS via Docker Compose + Knex (migrations de todas as entidades, seeds de culturas/doenças/estações INMET)
-2. ✅ **Concluída na API** (app implementado, falta validar no emulador) — Sistema de contas e autenticação (cadastro, login, refresh rotativo, middleware de auth) + DTOs Zod
-3. Migrar o app mobile de Expo Go para dev client (habilita os passos seguintes)
-4. CRUD de Terrenos e Culturas Plantadas (API + telas no app)
-5. Adaptar o fluxo de inferência existente para persistir `Registro_Doenca` (upload de foto para disco local via storage abstraído)
-6. Endpoint de consulta espacial (registros próximos, terrenos em risco)
-7. Integração com mapa no app (`react-native-maps`, exibir registros)
-8. Integração com a API do INMET + lógica de cálculo de zona de risco
-9. Sistema de notificações (geração no backend + `expo-notifications` no app)
+2. ✅ **Concluída** (API e app, validada no emulador do Android Studio) — Sistema de contas e autenticação (cadastro, login, refresh rotativo, middleware de auth) + DTOs Zod
+3. ⏸️ **Em stand-by** — Migrar o app mobile de Expo Go para dev client. Só a etapa 9 exige isso (push não funciona no Expo Go do Android); as etapas 4–8 seguem no Expo Go. Detalhes no `docs/v2-proposta.md` do app
+4. 🚧 **Implementada, falta validar no emulador** (API validada pelo `smoke-terrenos.http`) — CRUD de Terrenos e Culturas Plantadas (API + telas no app)
+5. 🚧 **Implementada, falta validar no emulador** (API validada, decisões em 5.1) — Adaptar o fluxo de inferência existente para persistir `Registro_Doenca` (upload de foto para disco local via storage abstraído)
+6. 🚧 **UI antecipada com dados de demonstração** (2026-10-24); falta a API — Endpoint de consulta espacial (registros próximos, terrenos em risco)
+7. 🚧 **UI pronta, falta validar num aparelho** (o Google Maps fica em branco no emulador) — Integração com mapa no app (`react-native-maps`, exibir registros)
+8. Integração com a API do INMET + lógica de cálculo de zona de risco (a API pública do INMET passou a exigir chave: ver pendências)
+9. Sistema de notificações (geração no backend + `expo-notifications` no app). Proposta: dividir em 9a (lista no app, Expo Go) e 9b (push, depois da etapa 3)
+
+Ordem recomendada a partir daqui: 6 → 7 → 8 → 9a → 3 → 9b. Pendências consolidadas em `docs/pendencias.md` do app (lado do app) e da API (lado da API).
 
 ## 5.1 Decisões tomadas durante a implementação
 
@@ -183,6 +185,115 @@ Registradas aqui porque complementam ou ajustam o plano original.
 - **Senha entre 8 e 72 bytes** — o bcrypt ignora silenciosamente o que passa de 72 bytes.
 - **A API recusa subir sem `JWT_SECRET`** no `.env` (validação via Zod no boot), em vez de cair num default inseguro.
 - **Adiados**: rate limit de tentativas de login (ambiente só local por enquanto) e testes automatizados — validação por roteiro manual em `scripts/smoke-auth.http`.
+
+### Etapa 4 — Terrenos e culturas plantadas
+
+Decidido em rodadas de perguntas (2026-10-21 a 2026-10-23). As decisões de tela estão no `docs/v2-proposta.md` do app.
+
+**Terreno**
+- **Continua sendo um ponto**, não um polígono.
+- **Só o dono vê o terreno**: quem cria vira `proprietario` em `terreno_usuario`. Compartilhar fica para depois. Terreno de outro usuário (ou arquivado) responde **404**, não 403, para não revelar que ele existe.
+- **A localização dos terrenos nunca é exposta a outros usuários.** O mapa mostra só registros.
+- **Validação**: nome de 1 a 80 caracteres, sem repetir entre os terrenos ativos do mesmo usuário (**409**). Área opcional, maior que 0 e até 100.000 ha. Coordenadas dentro dos limites válidos, sem restringir ao Brasil. Como o nome fica em `terreno` e o dono em `terreno_usuario`, a unicidade é garantida no service, dentro de uma transação, e não por restrição do banco.
+- **Localização no JSON**: `localizacao: { latitude, longitude }`, o mesmo formato do `expo-location` e do `react-native-maps`. Será reaproveitado em `registro_doenca` na etapa 5. A tradução para a ordem (longitude, latitude) do PostGIS fica só no repository. GeoJSON foi descartado: a ordem `[lng, lat]` é o contrário do app e o erro de inversão não dá sinal.
+- **`PUT /terrenos/:id` recebe o objeto completo** e recalcula o município quando a localização muda. Os registros antigos não são afetados.
+- **Excluir = arquivar** (`DELETE /terrenos/:id` preenche `terreno.arquivado_em`). Os registros continuam no mapa e no cálculo de risco; as culturas ativas são encerradas; o terreno arquivado sai do cálculo de quem deve ser notificado (etapas 8 e 9). Para isso, as chaves de `registro_doenca` para `terreno` e `cultura_plantada` passam de `ON DELETE CASCADE` para `RESTRICT`. Sem restauração por enquanto.
+
+**Município**
+- **Calculado pela API com a malha do IBGE no PostGIS**, nunca enviado pelo app nem editável. Não depende de serviço externo, impede dado errado e o código IBGE é a chave de dados de clima e agricultura.
+- **Malha de qualidade `intermediaria`** (12,3 MB, ~100 pontos por município) da API de malhas do IBGE. A `minima` (3,6 MB) erra o município de terrenos a algumas centenas de metros da divisa. A malha só traz o código, então o nome e a UF vêm da API de localidades do IBGE.
+- **Mesmo padrão do INMET**: `npm run ibge:municipios` baixa e junta os dados num `.json.gz` versionado em `seeds/data`, consumido pelo seed.
+- **Ponto fora de qualquer município** (exterior, mar, fresta entre contornos): usa o município mais próximo até 5 km; além disso, `null`.
+- **No JSON**: `municipio: { codigo_ibge, nome, uf } | null`.
+
+**Cultura plantada**
+- **Várias culturas ativas no mesmo terreno**, mas não a mesma cultura duas vezes (**409**). Talhões ficam como evolução.
+- **`encerrada_em` substitui `ativa`**: a cultura está ativa quando `encerrada_em` é nulo, e os dois campos nunca se contradizem. Um índice único parcial em (`id_terreno`, `id_cultura`) onde `encerrada_em IS NULL` garante a regra acima no próprio banco.
+- **Não pode ser excluída nem reaberta**, só editada e encerrada. `POST /culturas-plantadas/:id/encerrar` recebe `{ encerrada_em }` opcional (padrão hoje), entre a data de plantio e hoje. Encerrar uma cultura já encerrada responde **409**. Substitui o "encerrar via `PUT`" do plano original.
+- **Data de plantio** obrigatória, sem datas futuras. **Safra** no formato `2025/2026`, preenchida pela data de plantio (julho a dezembro → `AAAA/AAAA+1`; janeiro a junho → `AAAA-1/AAAA`) e editável. Sem diferenciar safrinha.
+- **Todas as culturas do catálogo podem ser plantadas**, embora só a soja tenha diagnóstico.
+
+**Endpoints da etapa 4** (ajustam a lista da seção 3):
+```
+GET    /culturas                               (catálogo)
+GET    /terrenos                               (ativos, com município e culturas ativas)
+POST   /terrenos
+GET    /terrenos/:id                           (com culturas ativas e encerradas)
+PUT    /terrenos/:id                           (objeto completo; recalcula o município)
+DELETE /terrenos/:id                           (arquiva e encerra as culturas)
+POST   /terrenos/:id_terreno/culturas-plantadas
+PUT    /culturas-plantadas/:id                 (data de plantio e safra)
+POST   /culturas-plantadas/:id/encerrar
+```
+`GET /terrenos/:id_terreno/culturas-plantadas` saiu (o detalhe do terreno já traz as culturas). `GET /culturas/:id/doencas` fica para a etapa 5.
+
+**Migrations**: novas, sem editar as da etapa 1, que já está commitada.
+1. Tabela `municipio` (`codigo_ibge`, `nome`, `uf`, geometria com índice GIST) + seed.
+2. `terreno`: `arquivado_em` e `codigo_ibge` (chave estrangeira opcional para `municipio`).
+3. `registro_doenca`: `CASCADE` → `RESTRICT` para `terreno` e `cultura_plantada`.
+4. `cultura_plantada`: cria `encerrada_em`, remove `ativa`, cria o índice único parcial.
+
+**Validação**: roteiro manual em `scripts/smoke-terrenos.http`, como na etapa 2.
+
+**Decididos durante a implementação**
+- **`GET /culturas` é público**: é um catálogo fixo, sem dado de usuário, e o modo convidado pode precisar dele.
+- **"Hoje" é o dia no fuso de Brasília** (`America/Sao_Paulo`), não o do servidor. Perto da meia-noite os dois podem estar em dias diferentes, e "plantio no futuro" passaria ou falharia errado.
+- **Colunas `date` chegam do driver como texto `AAAA-MM-DD`** (`types.setTypeParser(1082)` no `knex.ts`). Por padrão viram `Date` à meia-noite local e mudam de dia ao virar JSON em UTC.
+- **`ErroDeCampo`** (400 com `detalhes: [{ campo, mensagem }]`) para regras que o Zod não checa sozinho, como "não pode ser no futuro". O app mostra a mensagem no campo, igual a um erro de validação.
+- **Nome repetido compara sem diferenciar maiúsculas** ("Lavoura" = "LAVOURA"). Contra cadastros simultâneos, a transação pega um `pg_advisory_xact_lock` por usuário. Testado com 3 POSTs paralelos: um 201, dois 409.
+- **`data_plantio` e `safra` viraram `NOT NULL`** na mesma migration do `encerrada_em`.
+- **Cultura encerrada ainda pode ser editada** (data e safra), desde que o plantio não fique depois do encerramento.
+- **Id da rota que não é UUID responde 404**, em vez do 500 que o Postgres daria.
+- **A malha do IBGE tem 5.570 municípios; a API de localidades, 5.571.** Boa Esperança do Norte/MT é mais nova que a malha e fica sem contorno até a próxima versão.
+- **Validação**: os 29 passos do `smoke-terrenos.http`, mais concorrência de nome e de cultura, e o `/infer` igual ao baseline (septoria, 0,6352).
+
+### Etapa 5 — Diagnóstico vira registro
+
+Decidido em duas rodadas de perguntas (2026-10-24). As decisões de tela estão no `docs/v2-proposta.md` do app.
+
+**Modo anônimo (decisão dele, substitui o "ponto aproximado" proposto no roadmap)**
+- Coluna `usuario.modo_anonimo` (boolean). **Ligado:** os registros da pessoa aparecem para os outros só pelo município. **Desligado:** aparece o ponto exato onde a doença foi identificada.
+- **Vale pela conta, lido na hora de exibir**: mudar a configuração vale para todos os registros, antigos e novos. Os dados exatos são sempre armazenados; só não são expostos enquanto a conta estiver anônima.
+- **O ponto exato é usado no cálculo de risco** mesmo em contas anônimas, sem nunca ser exibido. O aviso do cadastro diz isso.
+- **Escolha obrigatória no cadastro**, sem valor padrão: `/auth/registrar` exige `modo_anonimo` (400 sem ele). Editável por `PATCH /auth/me { modo_anonimo }`.
+- **Contas criadas antes da coluna ficaram anônimas** (`true`), a opção que protege.
+- O registro guarda o código IBGE do município do ponto, para a exibição anônima (marcador no centro do município, a partir da etapa 6/7).
+
+**Registro**
+- **Só soja** gera registro (única cultura com modelo; uma folha de milho viraria uma doença de soja falsa). Outra cultura → 400 no campo `id_cultura_plantada`.
+- **Só cultura ativa de terreno ativo do usuário**: terreno alheio ou arquivado → 404; cultura encerrada → 409.
+- **Localização**: câmera com GPS → o ponto do GPS; câmera sem GPS → o ponto do terreno; **galeria → sempre o ponto do terreno**, mesmo que o app mande coordenadas (a foto pode ter sido tirada em outro lugar). `origem_localizacao` e `origem_foto` ficam guardadas.
+- **Data**: o relógio do servidor ao receber (`data_registro` default `now()`).
+- **Galeria entra no cálculo de risco normalmente** por enquanto; a origem guardada permite mudar a regra se gerar alertas falsos.
+- **Inconclusivo**: confiança abaixo de `REGISTRO_CONFIANCA_MINIMA` (0,6, no `.env`). O registro é salvo e o dono vê, mas fica fora do mapa público e do risco.
+- **Guardado também**: classe exata da CNN (inclusive `saudavel`), top-3, versão do modelo (SHA-256 do `.pth`, 12 caracteres, calculado uma vez) e precisão do GPS.
+- **Folha saudável** vira registro com `id_doenca` nulo, como previsto na etapa 1.
+- **Não pode ser apagado** nesta versão (alimenta o mapa e o risco de outras pessoas). "Ocultar" fica para depois da v2.
+- **Sem internet não há registro**: o app mantém a foto na tela para tentar de novo; fila offline fica no backlog.
+
+**Fotos**
+- `infra/fotos.ts`: interface `salvar(temporário) → { chave, url }` / `apagar(chave)`, implementada em disco (`FOTOS_DIR`, padrão `.runtime/fotos/AAAA/MM/<uuid>.jpg`). Trocar por S3/R2 é outra implementação da mesma interface.
+- **Públicas e sem login** em `/fotos/...` (`express.static`, cache longo), porque vão para o mapa. O nome aleatório impede listar as fotos.
+- **Ordem**: CNN no arquivo temporário → move a foto → grava o registro. Se a gravação falhar, a foto é apagada; o temporário do upload é sempre removido, inclusive quando o corpo é inválido (por isso o corpo multipart é validado no service, e não no middleware `validar`).
+- **EXIF**: o app regrava a foto (`expo-image-manipulator`) antes de enviar. No Android a regravação usa `Bitmap.compress`, que não copia metadados, então a API não precisa de biblioteca de imagem (sharp descartado). Conferir numa foto real enviada pelo app.
+
+**Endpoints da etapa 5**
+```
+POST  /registros                 multipart: image, id_cultura_plantada, origem_foto, latitude?, longitude?, precisao?
+GET   /registros/:id             só quem registrou (a visão pública entra na etapa 6)
+GET   /terrenos/:id/registros    diagnósticos do terreno, os mais recentes primeiro (até 50)
+PATCH /auth/me                   { modo_anonimo }
+GET   /fotos/AAAA/MM/<uuid>.jpg  a foto
+```
+`GET /culturas/:id/doencas` não foi criado (nenhuma tela usa).
+
+**Validação**: 28 passos (cadastro com e sem escolha, PATCH, câmera com e sem GPS, galeria, milho, corpo inválido, sem foto, sem login, cultura alheia e encerrada, foto pela URL, listagem) e `/infer` igual ao baseline. Nenhum temporário sobra depois dos erros. Roteiro manual em `scripts/smoke-registros.http`.
+
+### Etapa 8 — INMET (decidido antecipadamente, durante a etapa 3)
+
+- **A estação de um terreno não é guardada**: nada de `terreno.id_estacao` nem tabela de ligação. A mais próxima é calculada na hora com o operador `<->` (vizinho mais próximo pelo índice GIST, menos de 1 ms entre 674 estações). Guardar a estação criaria um cache que fica errado sem aviso, porque a estação certa depende de qual está **com dado disponível**, e estações entram e saem de pane (159 das 674 hoje).
+- **O que é guardado são as leituras de clima** por estação (ex: tabela `leitura_clima`), reaproveitadas por algumas horas. A chamada HTTP ao `apitempo.inmet.gov.br` é a parte cara e instável do cálculo de risco, e vários terrenos de uma região usam a mesma estação.
+- O cálculo de risco roda uma vez por **novo registro**, não ao abrir o mapa; o mapa não precisa da estação.
 
 ## 6. Perguntas em aberto
 

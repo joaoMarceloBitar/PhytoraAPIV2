@@ -1,0 +1,199 @@
+# Roteiro de teste manual de terrenos e culturas plantadas (etapa 4).
+#
+# Abra no VS Code com a extensão "REST Client" (humao.rest-client) e clique em
+# "Send Request" acima de cada bloco, NA ORDEM. As respostas alimentam as
+# variáveis dos blocos seguintes.
+#
+# Antes: npm run db:up && npm run migrate && npm run seed && npm run dev
+# Para repetir do zero: npm run db:reset && npm run migrate && npm run seed
+# (o passo 1 cria a conta; se ela já existir, troque o email.)
+
+@base = http://localhost:3080
+
+### 1. Cadastro de quem vai ter os terrenos
+# @name dono
+POST {{base}}/auth/registrar
+Content-Type: application/json
+
+{ "nome": "João Terrenos", "email": "joao@terrenos.com", "senha": "senhaforte123", "device_id": "aparelho-1", "modo_anonimo": true }
+
+### 2. Cadastro de outra pessoa (para conferir que ela não vê os terrenos do João)
+# @name outro
+POST {{base}}/auth/registrar
+Content-Type: application/json
+
+{ "nome": "Ana Vizinha", "email": "ana@terrenos.com", "senha": "senhaforte123", "device_id": "aparelho-2", "modo_anonimo": false }
+
+@token = {{dono.response.body.access_token}}
+@tokenOutro = {{outro.response.body.access_token}}
+
+### 3. Catálogo de culturas (público) → 200, em ordem alfabética:
+# arroz [0], fumo [1], milho [2], soja [3], trigo [4] — os passos abaixo usam esses índices
+# @name culturas
+GET {{base}}/culturas
+
+### 4. Lista sem terrenos → 200 []
+GET {{base}}/terrenos
+Authorization: Bearer {{token}}
+
+### 5. Sem token → 401
+GET {{base}}/terrenos
+
+### 6. Cria terreno em Santa Maria/RS → 201, municipio 4316907
+# @name terreno
+POST {{base}}/terrenos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nome": "Lavoura da Coxilha",
+  "area_hectares": 42.5,
+  "localizacao": { "latitude": -29.6842, "longitude": -53.8069 }
+}
+
+@idTerreno = {{terreno.response.body.id_terreno}}
+
+### 7. Mesmo nome, outra caixa → 409 (comparação sem maiúsculas)
+POST {{base}}/terrenos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nome": "LAVOURA DA COXILHA", "localizacao": { "latitude": -29.7, "longitude": -53.8 } }
+
+### 8. Dados inválidos → 400 com detalhes (nome vazio, área negativa, latitude fora do limite)
+POST {{base}}/terrenos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nome": "  ", "area_hectares": -3, "localizacao": { "latitude": 95, "longitude": -53.8 } }
+
+### 9. Ponto no mar, a ~2 km da praia do Cassino → município mais próximo (Rio Grande)
+POST {{base}}/terrenos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nome": "Beira-mar", "localizacao": { "latitude": -32.215, "longitude": -52.13 } }
+
+### 10. Ponto fora do Brasil (Montevidéu) → 201 com municipio null, sem área
+# @name exterior
+POST {{base}}/terrenos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nome": "Campo no Uruguai", "localizacao": { "latitude": -34.9011, "longitude": -56.1645 } }
+
+### 11. Outra pessoa tentando ver o terreno do João → 404 (não 403)
+GET {{base}}/terrenos/{{idTerreno}}
+Authorization: Bearer {{tokenOutro}}
+
+### 12. Id que não é UUID → 404
+GET {{base}}/terrenos/abc
+Authorization: Bearer {{token}}
+
+### 13. Adiciona soja → 201, safra calculada 2025/2026 (plantio em outubro)
+# @name soja
+POST {{base}}/terrenos/{{idTerreno}}/culturas-plantadas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "id_cultura": "{{culturas.response.body.$[3].id_cultura}}", "data_plantio": "2025-10-15" }
+
+### 14. Soja de novo no mesmo terreno → 409
+POST {{base}}/terrenos/{{idTerreno}}/culturas-plantadas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "id_cultura": "{{culturas.response.body.$[3].id_cultura}}", "data_plantio": "2025-11-01" }
+
+### 15. Milho com plantio no futuro → 400 no campo data_plantio
+POST {{base}}/terrenos/{{idTerreno}}/culturas-plantadas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "id_cultura": "{{culturas.response.body.$[2].id_cultura}}", "data_plantio": "2099-01-01" }
+
+### 16. Milho em março → 201, safra 2025/2026 (jan–jun pertence à safra que começou no ano anterior)
+# @name milho
+POST {{base}}/terrenos/{{idTerreno}}/culturas-plantadas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "id_cultura": "{{culturas.response.body.$[2].id_cultura}}", "data_plantio": "2026-03-10" }
+
+### 17. Lista → terrenos em ordem alfabética, Coxilha com soja e milho ativos
+GET {{base}}/terrenos
+Authorization: Bearer {{token}}
+
+### 18. Edita a soja: nova data sem safra → safra recalculada
+PUT {{base}}/culturas-plantadas/{{soja.response.body.id_cultura_plantada}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "data_plantio": "2026-02-01" }
+
+### 19. Safra mal formada → 400
+PUT {{base}}/culturas-plantadas/{{soja.response.body.id_cultura_plantada}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "data_plantio": "2026-02-01", "safra": "2025/2027" }
+
+### 20. Encerra o milho antes do plantio → 400 no campo encerrada_em
+POST {{base}}/culturas-plantadas/{{milho.response.body.id_cultura_plantada}}/encerrar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "encerrada_em": "2026-01-01" }
+
+### 21. Encerra o milho (sem corpo = hoje) → 200 com encerrada_em
+POST {{base}}/culturas-plantadas/{{milho.response.body.id_cultura_plantada}}/encerrar
+Authorization: Bearer {{token}}
+
+### 22. Encerrar de novo → 409
+POST {{base}}/culturas-plantadas/{{milho.response.body.id_cultura_plantada}}/encerrar
+Authorization: Bearer {{token}}
+
+### 23. Detalhe → soja em culturas_ativas, milho em culturas_encerradas
+GET {{base}}/terrenos/{{idTerreno}}
+Authorization: Bearer {{token}}
+
+### 24. Edita o terreno movendo o ponto para Porto Alegre → município recalculado
+PUT {{base}}/terrenos/{{idTerreno}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nome": "Lavoura da Coxilha",
+  "area_hectares": 40,
+  "localizacao": { "latitude": -30.0346, "longitude": -51.2177 }
+}
+
+### 25. Renomear para o nome de outro terreno ativo → 409
+PUT {{base}}/terrenos/{{idTerreno}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nome": "Campo no Uruguai", "localizacao": { "latitude": -30.0346, "longitude": -51.2177 } }
+
+### 26. Outra pessoa tentando excluir → 404
+DELETE {{base}}/terrenos/{{idTerreno}}
+Authorization: Bearer {{tokenOutro}}
+
+### 27. Exclui (arquiva) → 204; a soja ativa é encerrada hoje
+DELETE {{base}}/terrenos/{{idTerreno}}
+Authorization: Bearer {{token}}
+
+### 28. Terreno arquivado → 404, e some da lista
+GET {{base}}/terrenos/{{idTerreno}}
+Authorization: Bearer {{token}}
+
+### 29. O nome do terreno arquivado fica livre → 201
+POST {{base}}/terrenos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nome": "Lavoura da Coxilha", "localizacao": { "latitude": -29.6842, "longitude": -53.8069 } }
+
+# Conferir no banco que o terreno arquivado continua lá:
+#   docker exec phytora-db psql -U phytora -d phytora -c "select nome, arquivado_em, codigo_ibge from terreno"
+#   docker exec phytora-db psql -U phytora -d phytora -c "select safra, data_plantio, encerrada_em from cultura_plantada"

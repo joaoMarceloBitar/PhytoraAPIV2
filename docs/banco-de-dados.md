@@ -1,6 +1,6 @@
 # Arquitetura do banco de dados
 
-> Retrato do schema **ao fim da etapa 2** da v2 (11 migrations em `src/db/migrations/`). Ao mudar o schema, atualize este documento junto com a migration.
+> Retrato do schema **ao fim da etapa 5** da v2 (16 migrations em `src/db/migrations/`). Ao mudar o schema, atualize este documento junto com a migration.
 
 ## Visão geral
 
@@ -9,18 +9,18 @@
 - **Chaves primárias UUID** (`gen_random_uuid()`), exceto `estacao_inmet`, que usa o código do próprio INMET. Os IDs circulam publicamente (feed do mapa), e IDs sequenciais permitiriam enumerar registros e usuários de terceiros.
 - **Nomes em `snake_case` português**, iguais do banco ao JSON da API e ao app, sem camada de tradução.
 - **Coordenadas em `geometry(Point, 4326)`** (WGS 84, o sistema do GPS), com índice GIST em toda coluna espacial.
-- **Datas em `timestamptz`**.
+- **Momentos em `timestamptz`**; datas sem hora (plantio, encerramento) em `date`, que a API devolve como texto `AAAA-MM-DD`.
 
 As tabelas se dividem em quatro grupos:
 
 | Grupo | Tabelas | Quem escreve |
 |---|---|---|
 | Contas | `usuario`, `sessao` | API (etapa 2 — **em uso**) |
-| Propriedades | `terreno`, `terreno_usuario`, `cultura_plantada` | usuário via API (etapa 4) |
-| Catálogos | `cultura`, `doenca`, `estacao_inmet` | seeds (somente leitura para a API) |
-| Monitoramento | `registro_doenca`, `notificacao` | API (etapas 5 e 9) |
+| Propriedades | `terreno`, `terreno_usuario`, `cultura_plantada` | usuário via API (etapa 4 — **em uso**) |
+| Catálogos | `cultura`, `doenca`, `estacao_inmet`, `municipio` | seeds (somente leitura para a API) |
+| Monitoramento | `registro_doenca`, `notificacao` | API (etapa 5 — **em uso**; notificações na etapa 8) |
 
-Hoje só `usuario` e `sessao` são escritas pela aplicação; os catálogos vêm populados pelos seeds; as demais tabelas existem e estão vazias, esperando suas etapas.
+Hoje a aplicação escreve em contas, propriedades e registros; os catálogos vêm populados pelos seeds; `notificacao` existe e está vazia, esperando a etapa 8.
 
 ## Diagrama
 
@@ -38,6 +38,7 @@ erDiagram
     doenca |o--o{ registro_doenca : "identificada (nulo = saudável)"
     registro_doenca ||--o{ notificacao : "dispara"
     usuario ||--o{ notificacao : "recebe"
+    municipio |o--o{ terreno : "contém (nulo = fora de todos)"
     terreno ||--o{ notificacao : "em risco"
 
     usuario {
@@ -45,6 +46,7 @@ erDiagram
         text nome
         text email UK
         text senha_hash
+        boolean modo_anonimo
         timestamptz criado_em
     }
     sessao {
@@ -61,7 +63,15 @@ erDiagram
         text nome
         geometry localizacao
         decimal area_hectares
+        char codigo_ibge FK "nulo = fora de todos"
         timestamptz criado_em
+        timestamptz arquivado_em "nulo = ativo"
+    }
+    municipio {
+        char codigo_ibge PK
+        text nome
+        char uf
+        geometry geometria
     }
     terreno_usuario {
         uuid id_terreno PK, FK
@@ -84,7 +94,7 @@ erDiagram
         uuid id_cultura FK
         date data_plantio
         text safra
-        boolean ativa
+        date encerrada_em "nulo = ativa"
     }
     registro_doenca {
         uuid id_registro PK
@@ -93,8 +103,16 @@ erDiagram
         uuid id_cultura_plantada FK
         uuid id_doenca FK "nulo = folha saudável"
         geometry localizacao
+        char codigo_ibge FK
         text foto_url
+        text classe_modelo
         double confianca_inferencia
+        boolean inconclusivo
+        jsonb top_predicoes
+        text versao_modelo
+        double precisao_gps_m
+        text origem_localizacao
+        text origem_foto
         timestamptz data_registro
     }
     notificacao {
@@ -134,7 +152,10 @@ erDiagram
 | `nome` | text | obrigatório |
 | `email` | text | obrigatório, **único**; a API grava sempre em minúsculas e sem espaços |
 | `senha_hash` | text | hash **bcrypt** (custo 12); a senha nunca é guardada |
+| `modo_anonimo` | boolean | obrigatório, default `true`; escolhido no cadastro, editável no Perfil |
 | `criado_em` | timestamptz | default `now()` |
+
+**Modo anônimo** é uma configuração da conta, lida na hora de exibir: ligado, os registros da pessoa aparecem para os outros usuários só pelo município; desligado, pelo ponto exato. Mudar vale para todos os registros, antigos e novos. O ponto exato é sempre guardado e é usado no cálculo de risco, sem ser exibido. Contas criadas antes da coluna ficaram com `true`.
 
 #### `sessao`
 Uma linha por aparelho logado. É o que mantém a conta logada no celular.
@@ -163,10 +184,16 @@ Por que essas colunas:
 | `id_terreno` | uuid | PK |
 | `nome` | text | obrigatório |
 | `localizacao` | geometry(Point, 4326) | obrigatório; índice **GIST** `terreno_localizacao_idx` |
-| `area_hectares` | decimal(10,2) | opcional |
+| `area_hectares` | decimal(10,2) | opcional; a API aceita de 0 (exclusivo) a 100.000 |
+| `codigo_ibge` | char(7) | FK → `municipio`, **RESTRICT**, anulável; calculado pela API a partir da localização |
 | `criado_em` | timestamptz | default `now()` |
+| `arquivado_em` | timestamptz | anulável; preenchido quando o usuário "exclui" o terreno |
 
 O terreno não tem dono direto: a posse fica em `terreno_usuario`.
+
+**Excluir = arquivar.** O `DELETE /terrenos/:id` preenche `arquivado_em` e encerra as culturas ativas. O terreno some das listas e das consultas do dono, mas a linha fica, porque os `registro_doenca` feitos nele são dados públicos do mapa.
+
+**Nome único por usuário, só entre os ativos**, sem diferenciar maiúsculas. Como o nome fica aqui e o dono em `terreno_usuario`, nenhum índice cobre a regra: a API checa dentro de uma transação, com um `pg_advisory_xact_lock` por usuário para que dois cadastros simultâneos não passem juntos.
 
 #### `terreno_usuario`
 Tabela de ligação N:N: um terreno pode ter vários usuários, e um usuário, vários terrenos.
@@ -187,11 +214,17 @@ O que está plantado num terreno, em qual safra.
 | `id_cultura_plantada` | uuid | PK |
 | `id_terreno` | uuid | FK → `terreno`, **CASCADE** |
 | `id_cultura` | uuid | FK → `cultura`, **RESTRICT** |
-| `data_plantio` | date | opcional |
-| `safra` | text | opcional (ex: `"2026/27"`) |
-| `ativa` | boolean | default `true`; encerrar a safra = `false` |
+| `data_plantio` | date | obrigatório; a API não aceita data futura |
+| `safra` | text | obrigatório, formato `2025/2026`; calculada pela data de plantio se o app não mandar |
+| `encerrada_em` | date | anulável; **nulo = ativa**. Entre a data de plantio e hoje |
 
-Índice `(id_terreno, ativa)` para listar o que está plantado agora em cada terreno.
+Índices:
+- `cultura_plantada_ativa_unica`: **único parcial** em `(id_terreno, id_cultura) WHERE encerrada_em IS NULL`. A mesma cultura não fica ativa duas vezes no mesmo terreno, mas pode voltar depois de encerrada;
+- `id_terreno`, para o histórico do terreno.
+
+Cultura plantada não é apagada nem reaberta: só editada (data e safra) e encerrada.
+
+Regra da safra: plantio de julho a dezembro abre a safra do ano (`2025/2026`); de janeiro a junho pertence à que começou no ano anterior.
 
 ### Catálogos
 
@@ -243,6 +276,20 @@ Seed `03_estacoes_inmet`: **674 estações do Brasil inteiro** (515 operantes, 1
 
 O Brasil inteiro, e não só o RS, porque um terreno perto da divisa pode ter a estação mais próxima em outro estado. Como várias estações estão em pane, a busca da estação mais próxima precisa olhar a `situacao`.
 
+#### `municipio`
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `codigo_ibge` | char(7) | PK — código do IBGE (ex: `4316907`, Santa Maria/RS) |
+| `nome` | text | obrigatório |
+| `uf` | char(2) | obrigatório |
+| `geometria` | geometry(MultiPolygon, 4326) | obrigatório; índice **GIST** `municipio_geometria_idx` |
+
+Seed `04_municipios`: **5.570 municípios** com o contorno de qualidade *intermediária* da API de malhas do IBGE (cerca de 100 pontos por município), lidos de `src/db/seeds/data/municipios-ibge.json.gz` (3 MB). Para atualizar o arquivo, rode `npm run ibge:municipios`. A qualidade *mínima* foi descartada porque erra o município de terrenos a algumas centenas de metros da divisa.
+
+O seed passa cada contorno por `ST_MakeValid`, porque a simplificação da malha pode gerar polígonos inválidos, e neles o `ST_Covers` falha.
+
+Como o município de um terreno é encontrado: primeiro o que **contém** o ponto (`ST_Covers`, pelo índice); se nenhum contém (litoral, fresta entre contornos vizinhos), o mais próximo **até 5 km**; além disso, nulo (ex: terreno fora do Brasil).
+
 ### Monitoramento
 
 #### `registro_doenca`
@@ -252,18 +299,27 @@ Cada diagnóstico salvo: uma foto, um ponto no mapa e um resultado.
 |---|---|---|
 | `id_registro` | uuid | PK |
 | `id_user` | uuid | FK → `usuario`, **RESTRICT**; quem tirou a foto |
-| `id_terreno` | uuid | FK → `terreno`, **CASCADE** |
-| `id_cultura_plantada` | uuid | FK → `cultura_plantada`, **CASCADE** |
+| `id_terreno` | uuid | FK → `terreno`, **RESTRICT** |
+| `id_cultura_plantada` | uuid | FK → `cultura_plantada`, **RESTRICT** |
 | `id_doenca` | uuid | FK → `doenca`, **RESTRICT**, **anulável**: nulo = folha saudável |
-| `localizacao` | geometry(Point, 4326) | obrigatório; onde a foto foi tirada, que pode ser diferente do centro do terreno |
-| `foto_url` | text | obrigatório |
+| `localizacao` | geometry(Point, 4326) | obrigatório; ponto exato: GPS da foto ou o ponto do terreno (ver `origem_localizacao`) |
+| `codigo_ibge` | char(7) | FK → `municipio`, **RESTRICT**, anulável; município do ponto, usado na exibição anônima |
+| `foto_url` | text | obrigatório; URL pública relativa à API (`/fotos/AAAA/MM/<uuid>.jpg`) |
+| `classe_modelo` | text | obrigatório; classe exata da CNN, inclusive `saudavel` |
 | `confianca_inferencia` | double precision | obrigatório |
-| `data_registro` | timestamptz | default `now()` |
+| `inconclusivo` | boolean | obrigatório; confiança abaixo de `REGISTRO_CONFIANCA_MINIMA` (0,6). Visível ao dono, fora do mapa público e do risco |
+| `top_predicoes` | jsonb | obrigatório; as 3 classes mais prováveis, como a CNN devolve |
+| `versao_modelo` | text | obrigatório; 12 primeiros caracteres do SHA-256 do `.pth` |
+| `precisao_gps_m` | double precision | anulável; só quando o ponto veio do GPS |
+| `origem_localizacao` | text | `gps` ou `terreno` (CHECK) |
+| `origem_foto` | text | `camera` ou `galeria` (CHECK); galeria usa sempre o ponto do terreno |
+| `data_registro` | timestamptz | default `now()`: o relógio do servidor ao receber |
 
 Índices:
 - `id_user` e `id_terreno`;
 - GIST em `localizacao`, para "registros perto daqui";
-- `(id_doenca, data_registro DESC)`, para a regra de risco: "mesma doença nos últimos 7 dias".
+- `(id_doenca, data_registro DESC)`, para a regra de risco: "mesma doença nos últimos 7 dias";
+- `(id_terreno, data_registro DESC)`, para os diagnósticos de um terreno.
 
 Uma folha saudável também vira registro, com `id_doenca` nulo: é evidência de **ausência** de doença naquele ponto, o que também informa o mapa.
 
@@ -288,8 +344,9 @@ Alerta para o dono de um terreno próximo a um registro de doença.
 | Ao apagar… | Efeito |
 |---|---|
 | `usuario` | apaga suas `sessao`, `terreno_usuario` e `notificacao`. **Bloqueado** se ele tiver algum `registro_doenca`: os registros alimentam o mapa de todo mundo e não podem sumir em cascata. Os `terreno` dele **não** são apagados: ficam sem dono, e a futura exclusão de conta precisa tratar isso. |
-| `terreno` | apaga `terreno_usuario`, `cultura_plantada`, os `registro_doenca` do terreno e as `notificacao` que apontam para ele |
-| `cultura_plantada` | apaga seus `registro_doenca` |
+| `terreno` | **bloqueado** se houver `registro_doenca` no terreno. Senão apaga `terreno_usuario`, `cultura_plantada` e as `notificacao` que apontam para ele. A API nunca apaga: arquiva (`arquivado_em`) |
+| `cultura_plantada` | **bloqueado** se houver `registro_doenca` nela |
+| `municipio` | **bloqueado** se algum `terreno` apontar para ele |
 | `registro_doenca` | apaga as `notificacao` que ele disparou |
 | `cultura` | **bloqueado** se houver `cultura_plantada`; senão apaga suas `doenca` |
 | `doenca` | **bloqueado** se houver `registro_doenca` apontando para ela |
@@ -310,8 +367,8 @@ Alerta para o dono de um terreno próximo a um registro de doença.
 
 ```bash
 npm run db:up            # sobe o container
-npm run migrate          # aplica as 11 migrations
-npm run seed             # culturas, doenças, estações INMET (idempotente)
+npm run migrate          # aplica as 16 migrations
+npm run seed             # culturas, doenças, estações INMET, municípios (idempotente)
 npm run migrate:status   # o que está aplicado
 npm run db:reset         # apaga o volume e recria do zero (depois: migrate + seed)
 ```

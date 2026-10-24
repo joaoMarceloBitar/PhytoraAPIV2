@@ -27,6 +27,10 @@ const refreshToken = z
   .string({ error: 'refresh_token é obrigatório.' })
   .min(1, 'refresh_token é obrigatório.');
 
+const modoAnonimo = z.boolean({
+  error: 'Escolha como seus diagnósticos aparecem no mapa.',
+});
+
 // --- Input -----------------------------------------------------------------
 
 export const registrarInput = z.object({
@@ -38,6 +42,9 @@ export const registrarInput = z.object({
   email,
   senha,
   device_id: deviceId,
+  // Escolha obrigatória no cadastro, sem valor padrão: é a concordância
+  // explícita com a forma como os diagnósticos aparecem no mapa.
+  modo_anonimo: modoAnonimo,
 });
 export type RegistrarInput = z.infer<typeof registrarInput>;
 
@@ -58,12 +65,18 @@ export type RefreshInput = z.infer<typeof refreshInput>;
 export const logoutInput = refreshInput;
 export type LogoutInput = RefreshInput;
 
+export const atualizarPerfilInput = z.object({
+  modo_anonimo: modoAnonimo,
+});
+export type AtualizarPerfilInput = z.infer<typeof atualizarPerfilInput>;
+
 // --- Output ----------------------------------------------------------------
 
 export interface UsuarioOutput {
   id_user: string;
   nome: string;
   email: string;
+  modo_anonimo: boolean;
 }
 
 export interface AuthOutput {

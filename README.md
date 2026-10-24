@@ -18,7 +18,7 @@ PhytoraAPI/
 │   │   ├── knexfile.ts                 # configuração do Knex (conexão, migrations, seeds)
 │   │   ├── knex.ts                     # instância de conexão usada pelos repositories
 │   │   ├── migrations/                 # uma migration por entidade do modelo
-│   │   └── seeds/                      # catálogos: culturas, doenças, estações do INMET
+│   │   └── seeds/                      # catálogos: culturas, doenças, estações do INMET, municípios do IBGE
 │   ├── routes/                         # definição das rotas
 │   ├── controllers/                    # entrada/saída HTTP, chama services
 │   ├── services/                       # regra de negócio (sem acesso a DB ou I/O externo)
@@ -32,7 +32,10 @@ PhytoraAPI/
 │   └── inference_worker.py             # worker de inferência (PyTorch)
 ├── scripts/
 │   ├── atualizar-estacoes-inmet.ts     # baixa o catálogo de estações do INMET
-│   └── smoke-auth.http                 # roteiro de teste manual da autenticação
+│   ├── atualizar-municipios-ibge.ts    # baixa a malha de municípios do IBGE
+│   ├── smoke-auth.http                 # roteiro de teste manual da autenticação
+│   ├── smoke-registros.http            # roteiro de teste manual dos registros de doença
+│   └── smoke-terrenos.http             # roteiro de teste manual de terrenos e culturas
 ├── models_saved/
 │   └── model.pth                       # checkpoint treinado
 ├── docker-compose.yml                  # Postgres + PostGIS para desenvolvimento
@@ -92,7 +95,7 @@ O checkpoint precisa estar em `models_saved/model.pth` — se o arquivo não exi
 ```bash
 npm run db:up        # sobe o container
 npm run migrate      # cria o schema
-npm run seed         # carrega culturas, doenças e estações do INMET
+npm run seed         # carrega culturas, doenças, estações do INMET e municípios do IBGE
 ```
 
 O container publica a porta **5433** no host (e não 5432) para não colidir com um PostgreSQL instalado nativamente na máquina — é a porta que o `.env` já aponta.
@@ -105,6 +108,7 @@ npm run db:reset            # apaga o volume e recria o banco do zero
 npm run migrate:rollback    # desfaz o último lote de migrations
 npm run migrate:status      # lista migrations aplicadas/pendentes
 npm run inmet:estacoes      # atualiza o catálogo de estações do INMET
+npm run ibge:municipios     # atualiza a malha de municípios do IBGE
 ```
 
 ## 7. Rodar
@@ -128,6 +132,8 @@ Classes carregadas: ["ferrugem","mancha_alvo","mosaico","saudavel","septoria"]
 Servidor rodando em: http://localhost:3080
 Endpoint de inferência: POST http://localhost:3080/infer
 Autenticação: http://localhost:3080/auth/*
+Terrenos e culturas: http://localhost:3080/terrenos, /culturas
+Registros de doença: POST http://localhost:3080/registros · fotos em /fotos
 ```
 
 ---
@@ -148,6 +154,47 @@ GET  /auth/me          Authorization: Bearer <access>  → 200 {id_user, nome, e
 - **Erros**: sempre `{ ok: false, error }`; um 400 de validação traz também `detalhes: [{ campo, mensagem }]`. Login errado responde `Email ou senha inválidos.` sem dizer qual dos dois.
 
 Roteiro de teste manual: `scripts/smoke-auth.http` (extensão REST Client do VS Code).
+
+## Terrenos e culturas plantadas
+
+```txt
+GET    /culturas                                  → 200 [{id_cultura, nome}]   (público)
+GET    /terrenos                                  → 200 [terreno + culturas_ativas]
+POST   /terrenos            {nome, area_hectares?, localizacao}               → 201 terreno
+GET    /terrenos/:id                              → 200 terreno + culturas_ativas + culturas_encerradas
+PUT    /terrenos/:id        {nome, area_hectares?, localizacao}               → 200 terreno
+DELETE /terrenos/:id                              → 204 (arquiva)
+POST   /terrenos/:id_terreno/culturas-plantadas {id_cultura, data_plantio, safra?} → 201
+PUT    /culturas-plantadas/:id {data_plantio, safra?}                         → 200
+POST   /culturas-plantadas/:id/encerrar {encerrada_em?}                       → 200
+```
+
+- Todas, menos `/culturas`, exigem `Authorization: Bearer <access>`. Terreno de outro usuário, arquivado ou com id inválido responde **404**.
+- `localizacao` é `{ latitude, longitude }`. O **município** (`{ codigo_ibge, nome, uf }` ou `null`) é calculado pela API, nunca enviado.
+- `DELETE` **arquiva**: o terreno some das listas, as culturas ativas são encerradas hoje e os registros de doença continuam no mapa.
+- Datas em `AAAA-MM-DD`; "hoje" é o dia no fuso de Brasília. `safra` (`2025/2026`) é calculada pela data de plantio quando omitida.
+- **409** para nome de terreno repetido (entre os ativos do usuário), a mesma cultura ativa duas vezes no terreno, e encerrar uma cultura já encerrada.
+
+Roteiro de teste manual: `scripts/smoke-terrenos.http`.
+
+## Registros de doença
+
+```txt
+POST  /registros   multipart: image, id_cultura_plantada, origem_foto (camera|galeria),
+                   latitude?, longitude?, precisao?           → 201 registro
+GET   /registros/:id                                          → 200 registro (só quem registrou)
+GET   /terrenos/:id/registros                                 → 200 [registro], mais recentes primeiro
+PATCH /auth/me     { modo_anonimo }                           → 200 perfil
+GET   /fotos/AAAA/MM/<uuid>.jpg                               → a foto (pública, sem login)
+```
+
+- O diagnóstico salvo roda a mesma CNN do `/infer`, guarda a foto em `FOTOS_DIR` (padrão `.runtime/fotos`) e grava o registro. Se a gravação falhar, a foto é apagada; o temporário do upload é sempre removido.
+- Só soja (única cultura com modelo) e só cultura ativa de terreno ativo.
+- **Localização**: câmera com GPS → o ponto do GPS; câmera sem GPS ou galeria → o ponto do terreno. O município é calculado a partir do ponto.
+- Confiança abaixo de `REGISTRO_CONFIANCA_MINIMA` (0,6) → `inconclusivo`.
+- `/auth/registrar` exige `modo_anonimo` (sem padrão: é a escolha explícita do usuário). Ver `docs/banco-de-dados.md`.
+
+Roteiro de teste manual: `scripts/smoke-registros.http`.
 
 ## Inferência
 

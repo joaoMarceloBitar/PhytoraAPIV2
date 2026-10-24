@@ -22,3 +22,5 @@ Thumbs.db
 # Configs locais do Claude Code (mantém só as skills versionadas)
 .claude/*
 !.claude/skills
+# Foto local usada pelo scripts/smoke-registros.http
+scripts/folha-teste.jpg

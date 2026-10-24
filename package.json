@@ -17,7 +17,8 @@
         "migrate:rollback": "npm run knex -- migrate:rollback",
         "migrate:status": "npm run knex -- migrate:status",
         "seed": "npm run knex -- seed:run",
-        "inmet:estacoes": "tsx scripts/atualizar-estacoes-inmet.ts"
+        "inmet:estacoes": "tsx scripts/atualizar-estacoes-inmet.ts",
+        "ibge:municipios": "tsx scripts/atualizar-municipios-ibge.ts"
     },
     "dependencies": {
         "bcrypt": "^6.0.0",

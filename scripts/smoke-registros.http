@@ -1,0 +1,196 @@
+# Roteiro de teste manual dos registros de doença e do modo anônimo (etapa 5).
+#
+# Abra no VS Code com a extensão "REST Client" (humao.rest-client) e clique em
+# "Send Request" acima de cada bloco, NA ORDEM.
+#
+# Antes:
+#   1. npm run db:up && npm run migrate && npm run seed && npm run dev
+#   2. Copie uma foto de folha de soja para scripts/folha-teste.jpg
+#      (fica fora do git, ver .gitignore).
+# Para repetir do zero: npm run db:reset && npm run migrate && npm run seed
+# (ou troque os emails dos passos 1 e 2.)
+
+@base = http://localhost:3080
+
+### 1. Cadastro sem escolher o modo anônimo → 400 no campo modo_anonimo
+POST {{base}}/auth/registrar
+Content-Type: application/json
+
+{ "nome": "Sem Escolha", "email": "sem@registros.com", "senha": "senhaforte123", "device_id": "x" }
+
+### 2. Cadastro anônimo → 201, usuario.modo_anonimo = true
+# @name dono
+POST {{base}}/auth/registrar
+Content-Type: application/json
+
+{ "nome": "Ana Lavoura", "email": "ana@registros.com", "senha": "senhaforte123", "device_id": "aparelho-1", "modo_anonimo": true }
+
+### 3. Outra pessoa (para conferir que ela não vê os registros da Ana)
+# @name outro
+POST {{base}}/auth/registrar
+Content-Type: application/json
+
+{ "nome": "Bruno Vizinho", "email": "bruno@registros.com", "senha": "senhaforte123", "device_id": "aparelho-2", "modo_anonimo": false }
+
+@token = {{dono.response.body.access_token}}
+@tokenOutro = {{outro.response.body.access_token}}
+
+### 4. Desliga o modo anônimo → 200 com modo_anonimo = false
+PATCH {{base}}/auth/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "modo_anonimo": false }
+
+### 5. Catálogo: soja é o índice [3], milho o [2]
+# @name culturas
+GET {{base}}/culturas
+
+### 6. Terreno em Santa Maria/RS
+# @name terreno
+POST {{base}}/terrenos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nome": "Lavoura Sul", "localizacao": { "latitude": -29.6842, "longitude": -53.8069 } }
+
+### 7. Soja plantada
+# @name soja
+POST {{base}}/terrenos/{{terreno.response.body.id_terreno}}/culturas-plantadas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "id_cultura": "{{culturas.response.body.$[3].id_cultura}}", "data_plantio": "2025-11-10" }
+
+### 8. Milho plantado
+# @name milho
+POST {{base}}/terrenos/{{terreno.response.body.id_terreno}}/culturas-plantadas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "id_cultura": "{{culturas.response.body.$[2].id_cultura}}", "data_plantio": "2025-11-10" }
+
+### 9. Diagnóstico pela câmera com GPS → 201, origem_localizacao "gps", município calculado
+# @name registro
+POST {{base}}/registros
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=----Phytora
+
+------Phytora
+Content-Disposition: form-data; name="id_cultura_plantada"
+
+{{soja.response.body.id_cultura_plantada}}
+------Phytora
+Content-Disposition: form-data; name="origem_foto"
+
+camera
+------Phytora
+Content-Disposition: form-data; name="latitude"
+
+-29.70
+------Phytora
+Content-Disposition: form-data; name="longitude"
+
+-53.79
+------Phytora
+Content-Disposition: form-data; name="precisao"
+
+8
+------Phytora
+Content-Disposition: form-data; name="image"; filename="folha.jpg"
+Content-Type: image/jpeg
+
+< ./folha-teste.jpg
+------Phytora--
+
+### 10. Foto da galeria → 201, usa o ponto do terreno mesmo com GPS no corpo
+POST {{base}}/registros
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=----Phytora
+
+------Phytora
+Content-Disposition: form-data; name="id_cultura_plantada"
+
+{{soja.response.body.id_cultura_plantada}}
+------Phytora
+Content-Disposition: form-data; name="origem_foto"
+
+galeria
+------Phytora
+Content-Disposition: form-data; name="latitude"
+
+-10
+------Phytora
+Content-Disposition: form-data; name="longitude"
+
+-50
+------Phytora
+Content-Disposition: form-data; name="image"; filename="folha.jpg"
+Content-Type: image/jpeg
+
+< ./folha-teste.jpg
+------Phytora--
+
+### 11. Milho → 400: o diagnóstico só reconhece soja
+POST {{base}}/registros
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=----Phytora
+
+------Phytora
+Content-Disposition: form-data; name="id_cultura_plantada"
+
+{{milho.response.body.id_cultura_plantada}}
+------Phytora
+Content-Disposition: form-data; name="origem_foto"
+
+camera
+------Phytora
+Content-Disposition: form-data; name="image"; filename="folha.jpg"
+Content-Type: image/jpeg
+
+< ./folha-teste.jpg
+------Phytora--
+
+### 12. A foto do passo 9 abre pela URL → 200 image/jpeg (sem login)
+GET {{base}}{{registro.response.body.foto_url}}
+
+### 13. O registro, visto pela Ana → 200
+GET {{base}}/registros/{{registro.response.body.id_registro}}
+Authorization: Bearer {{token}}
+
+### 14. O registro, visto pelo Bruno → 404 (visão pública só na etapa 6)
+GET {{base}}/registros/{{registro.response.body.id_registro}}
+Authorization: Bearer {{tokenOutro}}
+
+### 15. Diagnósticos do terreno → 200, o mais recente primeiro
+GET {{base}}/terrenos/{{terreno.response.body.id_terreno}}/registros
+Authorization: Bearer {{token}}
+
+### 16. Encerra a soja → 200
+POST {{base}}/culturas-plantadas/{{soja.response.body.id_cultura_plantada}}/encerrar
+Authorization: Bearer {{token}}
+
+### 17. Diagnóstico em cultura encerrada → 409
+POST {{base}}/registros
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=----Phytora
+
+------Phytora
+Content-Disposition: form-data; name="id_cultura_plantada"
+
+{{soja.response.body.id_cultura_plantada}}
+------Phytora
+Content-Disposition: form-data; name="origem_foto"
+
+camera
+------Phytora
+Content-Disposition: form-data; name="image"; filename="folha.jpg"
+Content-Type: image/jpeg
+
+< ./folha-teste.jpg
+------Phytora--
+
+# Conferir no banco:
+#   docker exec phytora-db psql -U phytora -d phytora -c "select classe_modelo, inconclusivo, origem_foto, origem_localizacao, codigo_ibge, foto_url from registro_doenca"
+#   docker exec phytora-db psql -U phytora -d phytora -c "select email, modo_anonimo from usuario"
+# Nenhum temporário deve sobrar em .runtime/uploads depois dos erros.

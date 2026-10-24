@@ -8,6 +8,7 @@ import { pythonWorker } from './infra/python-worker';
 function garantirDiretoriosDeRuntime(): void {
   fs.mkdirSync(env.RUNTIME_DIR, { recursive: true });
   fs.mkdirSync(env.UPLOAD_DIR, { recursive: true });
+  fs.mkdirSync(env.FOTOS_DIR, { recursive: true });
 }
 
 function validarArquivoDoModelo(): void {
@@ -59,6 +60,8 @@ async function bootstrap(): Promise<void> {
     console.log(`\nServidor rodando em: http://localhost:${env.PORT}`);
     console.log(`Endpoint de inferência: POST http://localhost:${env.PORT}/infer`);
     console.log(`Autenticação: http://localhost:${env.PORT}/auth/*`);
+    console.log(`Terrenos e culturas: http://localhost:${env.PORT}/terrenos, /culturas`);
+    console.log(`Registros de doença: POST http://localhost:${env.PORT}/registros · fotos em /fotos`);
     console.log('\nCampo esperado no multipart/form-data:');
     console.log('image');
   });

@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 
 import type {
+  AtualizarPerfilInput,
   LoginInput,
   LogoutInput,
   RefreshInput,
@@ -33,4 +34,12 @@ export async function postLogout(req: Request, res: Response): Promise<Response>
 
 export async function getMe(req: Request, res: Response): Promise<Response> {
   return res.json(await authService.buscarPerfil(req.usuario!.id_user));
+}
+
+export async function patchMe(req: Request, res: Response): Promise<Response> {
+  const perfil = await authService.atualizarPerfil(
+    req.usuario!.id_user,
+    req.body as AtualizarPerfilInput,
+  );
+  return res.json(perfil);
 }

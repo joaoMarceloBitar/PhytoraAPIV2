@@ -4,6 +4,8 @@ export interface Usuario {
   nome: string;
   email: string;
   senha_hash: string;
+  /** Ligado: os registros da pessoa aparecem para os outros só pelo município. */
+  modo_anonimo: boolean;
   criado_em: Date;
 }
 

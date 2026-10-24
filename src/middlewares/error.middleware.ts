@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { MulterError } from 'multer';
 import { ZodError } from 'zod';
 
-import { ErroHttp } from '../erros';
+import { ErroDeCampo, ErroHttp } from '../erros';
 
 export function tratadorDeErros(
   erro: Error,
@@ -10,6 +10,14 @@ export function tratadorDeErros(
   res: Response,
   _next: NextFunction,
 ): Response {
+  if (erro instanceof ErroDeCampo) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Dados inválidos.',
+      detalhes: [{ campo: erro.campo, mensagem: erro.message }],
+    });
+  }
+
   if (erro instanceof ErroHttp) {
     return res.status(erro.status).json({
       ok: false,

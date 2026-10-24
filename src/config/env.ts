@@ -41,6 +41,8 @@ export const env = {
 
   RUNTIME_DIR: path.join(PROJECT_ROOT, '.runtime'),
   UPLOAD_DIR: path.join(PROJECT_ROOT, '.runtime', 'uploads'),
+  // Fotos dos registros, guardadas de vez (as de UPLOAD_DIR são temporárias).
+  FOTOS_DIR: process.env.FOTOS_DIR ?? path.join(PROJECT_ROOT, '.runtime', 'fotos'),
   WORKER_SCRIPT: path.join(PROJECT_ROOT, 'python', 'inference_worker.py'),
 
   // As mesmas variáveis alimentam o docker-compose.yml e a conexão da API.
@@ -53,6 +55,10 @@ export const env = {
   },
 
   AUTH: auth.data,
+
+  // Abaixo desta confiança o registro é salvo como inconclusivo: o dono vê,
+  // mas fica fora do mapa público e do cálculo de risco.
+  REGISTRO_CONFIANCA_MINIMA: Number(process.env.REGISTRO_CONFIANCA_MINIMA ?? 0.6),
 
   WORKER_STARTUP_TIMEOUT_MS: 30_000,
   INFERENCE_TIMEOUT_MS: 30_000,
