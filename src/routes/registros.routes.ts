@@ -1,8 +1,11 @@
 import { Router } from 'express';
 
 import {
+  getFeed,
+  getMeusRegistros,
   getRegistro,
   getRegistrosDoTerreno,
+  getResumo,
   postRegistro,
 } from '../controllers/registros.controller';
 import { assincrono } from '../middlewares/async.middleware';
@@ -18,6 +21,11 @@ registrosRoutes.post(
   upload.single('image'),
   assincrono(postRegistro),
 );
+// Feed do mapa. /registros/resumo e /registros/meus antes de /registros/:id,
+// senão "resumo" e "meus" seriam lidos como id.
+registrosRoutes.get('/registros', exigirAutenticacao, assincrono(getFeed));
+registrosRoutes.get('/registros/resumo', exigirAutenticacao, assincrono(getResumo));
+registrosRoutes.get('/registros/meus', exigirAutenticacao, assincrono(getMeusRegistros));
 registrosRoutes.get('/registros/:id', exigirAutenticacao, assincrono(getRegistro));
 registrosRoutes.get(
   '/terrenos/:id/registros',

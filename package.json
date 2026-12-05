@@ -18,7 +18,9 @@
         "migrate:status": "npm run knex -- migrate:status",
         "seed": "npm run knex -- seed:run",
         "inmet:estacoes": "tsx scripts/atualizar-estacoes-inmet.ts",
-        "ibge:municipios": "tsx scripts/atualizar-municipios-ibge.ts"
+        "ibge:municipios": "tsx scripts/atualizar-municipios-ibge.ts",
+        "demo:registros": "tsx scripts/demo-registros.ts",
+        "demo:limpar": "tsx scripts/demo-registros.ts limpar"
     },
     "dependencies": {
         "bcrypt": "^6.0.0",

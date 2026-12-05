@@ -1,7 +1,15 @@
 import fs from 'node:fs/promises';
 
 import { env } from '../config/env';
-import { registroInput, type RegistroOutput } from '../dtos/registro.dto';
+import {
+  type FeedQuery,
+  type FeedRegistrosOutput,
+  type MeusRegistrosQuery,
+  registroInput,
+  type RegistroOutput,
+  type RegistroPublicoOutput,
+  type ResumoMunicipioOutput,
+} from '../dtos/registro.dto';
 import { ErroConflito, ErroDeCampo, ErroNaoEncontrado } from '../erros';
 import { armazenamentoFotos } from '../infra/fotos';
 import { versaoDoModelo } from '../infra/modelo';
@@ -12,9 +20,12 @@ import {
   buscarRegistroDoAutor,
   criarRegistro,
   listarRegistrosDoTerreno,
+  listarRegistrosDoUsuario,
+  listarRegistrosPublicos,
+  resumirRegistrosPorMunicipio,
 } from '../repositories/registro.repository';
 import { buscarTerrenoAtivoDoUsuario } from '../repositories/terreno.repository';
-import type { RegistroLinha } from '../types/registro.types';
+import type { RegistroLinha, RegistroPublicoLinha } from '../types/registro.types';
 import { classificar } from './inference.service';
 
 // Única cultura com modelo treinado: a CNN classificaria uma folha de milho
@@ -25,6 +36,14 @@ const CULTURA_COM_MODELO = 'soja';
 const CLASSE_SAUDAVEL = 'saudavel';
 
 const LIMITE_DO_TERRENO = 50;
+
+// Teto de segurança da tela Início. Um produtor que analisa todo dia não
+// chega perto disso em um ano.
+const LIMITE_DO_USUARIO = 500;
+
+// Máximo de pontos por consulta do mapa. Acima disso o app mostra o panorama
+// por município (mesmo valor de LIMITE_DE_PONTOS no app).
+const LIMITE_FEED = 300;
 
 export function paraRegistroOutput(linha: RegistroLinha): RegistroOutput {
   return {
@@ -149,4 +168,66 @@ export async function listarDoTerreno(
     throw new ErroNaoEncontrado('Terreno não encontrado.');
   }
   return (await listarRegistrosDoTerreno(idTerreno, LIMITE_DO_TERRENO)).map(paraRegistroOutput);
+}
+
+/**
+ * Diagnósticos do próprio usuário no período, os mais recentes primeiro,
+ * inclusive inconclusivos e de terrenos arquivados. A tela Início monta as
+ * estatísticas e o histórico a partir daqui.
+ */
+export async function listarDoUsuario(
+  filtro: MeusRegistrosQuery,
+  idUser: string,
+): Promise<RegistroOutput[]> {
+  return (await listarRegistrosDoUsuario(idUser, filtro.dias, LIMITE_DO_USUARIO)).map(
+    paraRegistroOutput,
+  );
+}
+
+// --- Feed público do mapa ----------------------------------------------------
+
+export function paraRegistroPublicoOutput(linha: RegistroPublicoLinha): RegistroPublicoOutput {
+  const precisao = linha.modo_anonimo ? 'municipio' : 'exato';
+  // A consulta já descarta anônimo sem município; se um chegar aqui é bug, e
+  // a posição exibida não seria o centro do município.
+  if (precisao === 'municipio' && !linha.municipio) {
+    throw new Error(`Registro anônimo ${linha.id_registro} sem município no feed público.`);
+  }
+  return {
+    id_registro: linha.id_registro,
+    doenca:
+      linha.doenca_chave === null
+        ? null
+        : { chave: linha.doenca_chave, nome: linha.doenca_nome! },
+    cultura: linha.cultura_nome,
+    data_registro: linha.data_registro.toISOString(),
+    confianca: linha.confianca_inferencia,
+    foto_url: linha.foto_url,
+    precisao,
+    localizacao: { latitude: linha.latitude, longitude: linha.longitude },
+    municipio: linha.municipio,
+    total_comentarios: linha.total_comentarios,
+  };
+}
+
+/**
+ * Registros que aparecem no mapa na área pedida. É o mesmo feed para todos,
+ * inclusive para os registros do próprio usuário: o mapa é a visão pública.
+ */
+export async function listarFeed(filtro: FeedQuery): Promise<FeedRegistrosOutput> {
+  // Um a mais para saber se havia mais registros que o limite.
+  const linhas = await listarRegistrosPublicos(filtro, LIMITE_FEED + 1);
+  return {
+    registros: linhas.slice(0, LIMITE_FEED).map(paraRegistroPublicoOutput),
+    truncado: linhas.length > LIMITE_FEED,
+  };
+}
+
+/** Total de registros públicos por município, para o mapa afastado. */
+export async function resumirFeed(filtro: FeedQuery): Promise<ResumoMunicipioOutput[]> {
+  return (await resumirRegistrosPorMunicipio(filtro)).map((linha) => ({
+    municipio: linha.municipio,
+    centro: { latitude: linha.latitude, longitude: linha.longitude },
+    total: linha.total,
+  }));
 }

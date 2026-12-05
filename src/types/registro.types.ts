@@ -48,3 +48,39 @@ export interface NovoRegistro {
   origem_foto: OrigemFoto;
   codigo_ibge: string | null;
 }
+
+/** Filtro do feed do mapa, já validado. */
+export interface FiltroFeed {
+  norte: number;
+  sul: number;
+  leste: number;
+  oeste: number;
+  dias: number;
+  /** Chave do modelo (`doenca.chave_modelo`); ausente = todas. */
+  doenca?: string;
+  saudaveis: boolean;
+}
+
+/** Registro do feed público, com a posição exibida já resolvida no banco. */
+export interface RegistroPublicoLinha {
+  id_registro: string;
+  data_registro: Date;
+  confianca_inferencia: number;
+  foto_url: string;
+  cultura_nome: string;
+  doenca_chave: string | null;
+  doenca_nome: string | null;
+  modo_anonimo: boolean;
+  municipio: MunicipioResumo | null;
+  /** Posição exibida (exata ou centro do município). */
+  latitude: number;
+  longitude: number;
+  total_comentarios: number;
+}
+
+export interface ResumoMunicipioLinha {
+  municipio: MunicipioResumo;
+  latitude: number;
+  longitude: number;
+  total: number;
+}

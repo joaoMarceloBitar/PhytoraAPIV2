@@ -34,6 +34,7 @@ PhytoraAPI/
 │   ├── atualizar-estacoes-inmet.ts     # baixa o catálogo de estações do INMET
 │   ├── atualizar-municipios-ibge.ts    # baixa a malha de municípios do IBGE
 │   ├── smoke-auth.http                 # roteiro de teste manual da autenticação
+│   ├── smoke-comentarios.http          # roteiro de teste manual dos comentários nas ocorrências
 │   ├── smoke-registros.http            # roteiro de teste manual dos registros de doença
 │   └── smoke-terrenos.http             # roteiro de teste manual de terrenos e culturas
 ├── models_saved/
@@ -109,6 +110,8 @@ npm run migrate:rollback    # desfaz o último lote de migrations
 npm run migrate:status      # lista migrations aplicadas/pendentes
 npm run inmet:estacoes      # atualiza o catálogo de estações do INMET
 npm run ibge:municipios     # atualiza a malha de municípios do IBGE
+npm run demo:registros      # contas demo@phytora.test e registros para o mapa (precisa de DEMO_SENHA no .env)
+npm run demo:limpar         # apaga as contas de demonstração e tudo delas
 ```
 
 ## 7. Rodar
@@ -195,6 +198,46 @@ GET   /fotos/AAAA/MM/<uuid>.jpg                               → a foto (públi
 - `/auth/registrar` exige `modo_anonimo` (sem padrão: é a escolha explícita do usuário). Ver `docs/banco-de-dados.md`.
 
 Roteiro de teste manual: `scripts/smoke-registros.http`.
+
+## Mapa: busca por área (etapa 6)
+
+```txt
+GET /registros?norte=&sul=&leste=&oeste=&dias=&doenca=&saudaveis=
+                    → 200 { registros: [registro público], truncado }
+GET /registros/resumo?(mesmos parâmetros)
+                    → 200 [{ municipio, centro, total }]
+```
+
+- Login obrigatório. `dias` = 7, 14 ou 30 (padrão 30); `doenca` = chave do modelo (`ferrugem`, `mancha_alvo`, `mosaico`, `septoria`); `saudaveis` = `true`/`false` (padrão `false`).
+- Área máxima: 2° nos pontos, 12° no resumo. No máximo 300 pontos (os mais recentes); acima disso `truncado: true`.
+- **Privacidade**: conta em modo anônimo aparece no **centro do município** (`precisao: "municipio"`), e o filtro de área também usa o centro, nunca o ponto exato (senão estreitar a área revelaria a lavoura). Nenhum campo identifica autor ou terreno. Inconclusivos nunca aparecem.
+
+Testes: `scripts/smoke-mapa.http` (roteiro manual) e **`scripts/visualizar-busca.html`**, que desenha a busca num mapa do OpenStreetMap no navegador (abrir o arquivo com a API rodando e entrar com uma conta demo). Tem um modo de teste de triangulação.
+
+Cada registro do feed traz também `total_comentarios`.
+
+## Comentários nas ocorrências
+
+```txt
+GET    /registros/:id/comentarios            → 200 { comentarios: [comentario] }, do mais antigo ao mais novo
+POST   /registros/:id/comentarios  { texto } → 201 comentario
+DELETE /comentarios/:id                      → 204
+```
+
+- Login obrigatório. Só em ocorrências que o mapa mostra (não inconclusivas, com posição exibida), inclusive as saudáveis; as outras dão 404.
+- `texto` de 1 a 500 caracteres, depois do `trim`. Sem edição.
+- Cada comentário traz `papel` (`autor_registro` ou `produtor`) e `meu`, **nunca** nome nem `id_user`.
+- Só o autor exclui o próprio comentário; o de outra pessoa dá 404. Comentar não altera o diagnóstico salvo.
+
+Roteiro de teste manual: `scripts/smoke-comentarios.http`.
+
+## Tela Início: registros do próprio usuário
+
+```txt
+GET /registros/meus?dias=   → 200 [registro]   (os mais recentes primeiro)
+```
+
+- Login obrigatório. `dias` inteiro de 1 a 365 (padrão 30). Só os registros de quem pede, inclusive inconclusivos e de terrenos arquivados, com o ponto exato. No máximo 500.
 
 ## Inferência
 

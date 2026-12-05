@@ -145,7 +145,7 @@ Cada etapa é testável isoladamente antes de seguir para a próxima:
 3. ⏸️ **Em stand-by** — Migrar o app mobile de Expo Go para dev client. Só a etapa 9 exige isso (push não funciona no Expo Go do Android); as etapas 4–8 seguem no Expo Go. Detalhes no `docs/v2-proposta.md` do app
 4. 🚧 **Implementada, falta validar no emulador** (API validada pelo `smoke-terrenos.http`) — CRUD de Terrenos e Culturas Plantadas (API + telas no app)
 5. 🚧 **Implementada, falta validar no emulador** (API validada, decisões em 5.1) — Adaptar o fluxo de inferência existente para persistir `Registro_Doenca` (upload de foto para disco local via storage abstraído)
-6. 🚧 **UI antecipada com dados de demonstração** (2026-10-24); falta a API — Endpoint de consulta espacial (registros próximos, terrenos em risco)
+6. ✅ **Implementada** (2026-10-27; API validada em 33 passos automáticos, inclusive privacidade, e visualizador web) — Endpoint de consulta espacial (registros próximos, terrenos em risco). Os terrenos em risco ficam para a etapa 8, que usa o ponto exato dentro da API
 7. 🚧 **UI pronta, falta validar num aparelho** (o Google Maps fica em branco no emulador) — Integração com mapa no app (`react-native-maps`, exibir registros)
 8. Integração com a API do INMET + lógica de cálculo de zona de risco (a API pública do INMET passou a exigir chave: ver pendências)
 9. Sistema de notificações (geração no backend + `expo-notifications` no app). Proposta: dividir em 9a (lista no app, Expo Go) e 9b (push, depois da etapa 3)
@@ -289,11 +289,79 @@ GET   /fotos/AAAA/MM/<uuid>.jpg  a foto
 
 **Validação**: 28 passos (cadastro com e sem escolha, PATCH, câmera com e sem GPS, galeria, milho, corpo inválido, sem foto, sem login, cultura alheia e encerrada, foto pela URL, listagem) e `/infer` igual ao baseline. Nenhum temporário sobra depois dos erros. Roteiro manual em `scripts/smoke-registros.http`.
 
+### Etapa 6 — Consulta espacial (feed do mapa)
+
+Decidido na rodada F0 de 2026-10-27 (todas as recomendações aceitas; perguntas e motivos em `PD/Phytora/docs/plano-acao-etapa6.md`, seção 3).
+
+**Privacidade: o filtro usa a posição EXIBIDA**
+- Cada registro tem uma posição exibida: o ponto exato (conta não anônima) ou o **centro do município** (conta em modo anônimo). **Todo filtro de área e toda contagem usam a posição exibida**, nunca o ponto exato. Filtrar pelo ponto exato e só depois trocar pelo centro deixaria triangular a lavoura de uma conta anônima: bastaria estreitar a área até o registro aparecer e sumir.
+- Anônimo sem município (ponto a mais de 5 km de qualquer município) **nunca aparece**.
+- Nenhum campo identifica o autor ou o terreno: sem `id_user`, `id_terreno`, `id_cultura_plantada`, `precisao_gps_m`, origem, top-3 ou versão do modelo.
+- O próprio usuário se vê como os outros o veem (anônimo → município). O ponto exato dele continua em `GET /terrenos/:id/registros`.
+- Não há rota pública por raio (`?lat=&lng=&raio_km=` do plano original): seria o mesmo vazamento por outro caminho. A distância até os terrenos é calculada no app sobre as posições exibidas ("cerca de" para anônimos); a distância real entra só na etapa 8, dentro da API.
+
+**O que entra**: registros não inconclusivos dos últimos `dias` (7, 14 ou 30; padrão 30), inclusive de terreno arquivado e cultura encerrada. Saudáveis só com `saudaveis=true`.
+
+**Centro do município**: coluna `municipio.centro` = `ST_PointOnSurface(geometria)` (migration `20261027120001`), não `ST_Centroid`, que pode cair fora de um município em forma de "C". Conferido: os 5.570 centros ficam dentro do próprio contorno. O seed 04 também preenche a coluna (`db:reset` + `seed` validado do zero). Índice GIST no centro.
+
+**Índice**: `registro_doenca (data_registro DESC) WHERE NOT inconclusivo` (migration `20261027120002`).
+
+**Limites**: no máximo 300 pontos por consulta (os mais recentes); a resposta traz `truncado` e o app passa ao panorama. Área máxima de 2° nos pontos e 12° no resumo (400 "Área grande demais" acima disso; o app corta a área em volta do centro).
+
+**Implementação**: uma CTE (`REGISTROS_PUBLICOS` em `registro.repository.ts`) resolve a posição exibida uma vez; pontos e resumo partem dela. A query string é validada no controller (o middleware `validar` só lê o corpo). `saudaveis` é um enum `"true"/"false"`, porque `z.coerce.boolean()` trataria `"false"` como verdadeiro. **Desempenho**: 0,45 ms no `EXPLAIN ANALYZE` com 145 registros; a alternativa `UNION ALL` (dois ramos indexados) fica para quando o volume pedir.
+
+**Endpoints da etapa 6**
+```
+GET /registros?norte=&sul=&leste=&oeste=&dias=&doenca=&saudaveis=
+    → { registros: RegistroPublicoOutput[], truncado }   (login obrigatório)
+GET /registros/resumo?(mesmos parâmetros)
+    → [{ municipio, centro, total }]                       (login obrigatório)
+```
+`GET /registros/:id` continua só do autor.
+
+**Dados de demonstração**: `npm run demo:registros` cria demo1/demo2 (anônimas) e demo3 (ponto exato) `@phytora.test`, 6 terrenos com soja na região de Santa Maria e 140 registros em 30 dias (cerca de 10% inconclusivos). Senha em `DEMO_SENHA` no `.env`. `npm run demo:limpar` apaga tudo delas. É script e não seed para não ir parar em qualquer banco.
+
+**Validação**: 33 passos automáticos (filtros, ordem, resumo = pontos, foto pública, truncado com 381 registros, entrada inválida e privacidade: centro do município, triangulação com caixa de ~100 m no ponto exato, troca do modo anônimo, anônimo sem município, inconclusivos) e `/infer` igual ao baseline. Roteiro manual em `scripts/smoke-mapa.http`. Visualizador web em `scripts/visualizar-busca.html` (Leaflet + OpenStreetMap, sem depender do Google Maps), com modo de teste de triangulação.
+
+### Tela Início — registros do próprio usuário (2026-10-28)
+
+A tela Início do app (estatísticas dos campos e histórico) precisava dos registros do usuário numa chamada só. Antes só existia `GET /terrenos/:id/registros`, uma chamada por terreno e sem os terrenos arquivados.
+
+```
+GET /registros/meus?dias=   → RegistroOutput[]   (login obrigatório)
+```
+- `dias` inteiro de 1 a 365, padrão 30. O app pede 365: o histórico mostra os últimos mesmo depois de meses sem analisar.
+- Só os registros de quem pede, os mais recentes primeiro, **inclusive inconclusivos e de terrenos arquivados** (é a visão do dono, com o ponto exato, como `GET /registros/:id`). Teto de 500.
+- As contas (percentual de saudáveis, semanas) ficam no app, que já tem a lista; a API não ganhou rota de agregação.
+- Validação: lista só os do usuário (demo1 × demo3 sem interseção), ordem decrescente, filtro de período, 400 para `dias` 0, 400, 2,5 e texto, 401 sem login.
+
 ### Etapa 8 — INMET (decidido antecipadamente, durante a etapa 3)
 
 - **A estação de um terreno não é guardada**: nada de `terreno.id_estacao` nem tabela de ligação. A mais próxima é calculada na hora com o operador `<->` (vizinho mais próximo pelo índice GIST, menos de 1 ms entre 674 estações). Guardar a estação criaria um cache que fica errado sem aviso, porque a estação certa depende de qual está **com dado disponível**, e estações entram e saem de pane (159 das 674 hoje).
 - **O que é guardado são as leituras de clima** por estação (ex: tabela `leitura_clima`), reaproveitadas por algumas horas. A chamada HTTP ao `apitempo.inmet.gov.br` é a parte cara e instável do cálculo de risco, e vários terrenos de uma região usam a mesma estação.
 - O cálculo de risco roda uma vez por **novo registro**, não ao abrir o mapa; o mapa não precisa da estação.
+
+### Comentários nas ocorrências (2026-12-05)
+
+Quem mora perto de uma ocorrência do mapa pode confirmar o diagnóstico, corrigir a inferência ou alertar os vizinhos. Plano e rodada de perguntas no documento "Phytora — Plano de implementação dos comentários" (Claude Docs); ele aceitou todas as recomendações (Q1–Q9).
+
+```
+GET    /registros/:id/comentarios  → { comentarios: ComentarioOutput[] }   (login obrigatório)
+POST   /registros/:id/comentarios  { texto } → 201 ComentarioOutput
+DELETE /comentarios/:id            → 204
+GET    /registros                  → cada registro ganha total_comentarios
+```
+
+- **Tabela `comentario`**: `id_comentario`, `id_registro` (FK, `CASCADE`), `id_user` (FK, `RESTRICT`, como em `registro_doenca`), `texto` (`CHECK` de 1 a 500 caracteres) e `criado_em`. Índice `(id_registro, criado_em)` para a conversa e a contagem.
+- **Só em ocorrências do mapa**: o registro precisa existir, não ser inconclusivo e ter posição exibida (anônimo sem município fica fora), o mesmo critério do feed. **Saudáveis também recebem comentários** (Q5): o filtro "saudáveis" as põe no mapa, e o vizinho pode apontar a doença que o modelo não viu. **Sem limite de idade** (Q2): o app só chega à ocorrência pelo mapa, que mostra até 30 dias.
+- **Ninguém é identificado**: `ComentarioOutput` traz `papel` (`autor_registro` quando quem comentou é quem registrou, senão `produtor`) e `meu`, nunca nome nem `id_user`. O papel é calculado na leitura, não gravado.
+- **Exclusão definitiva** (Q4), só pelo autor do comentário. Comentário alheio ou inexistente dá **404**, não 403, como `GET /registros/:id`. Sem edição.
+- **Ordem cronológica**, do mais antigo ao mais novo. Texto guardado depois do `trim`; o app desenha com `<Text>`, que não interpreta HTML.
+- **Comentar não altera o diagnóstico salvo.**
+- **Fora desta versão** (limitações): moderação e denúncia, limite de envios por minuto, tempo real e notificação ao autor do registro (Q8, Q9).
+- `npm run demo:limpar` apaga também os comentários das contas demo (`comentario.id_user` é RESTRICT).
+
+**Validação**: migration sobe, desce e sobe limpa; 25 passos automáticos (os do `scripts/smoke-comentarios.http` e extras: 500 caracteres aceitos, número no lugar do texto, `DELETE` com id inválido, saudável aceita comentário, nenhum campo identificador na resposta); feed do mapa sem regressão (127 pontos = soma do resumo, filtros, privacidade, área inválida); `/infer` igual ao baseline.
 
 ## 6. Perguntas em aberto
 

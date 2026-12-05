@@ -1,0 +1,125 @@
+# Roteiro de teste manual do feed do mapa (etapa 6): busca por área, resumo
+# por município e privacidade do modo anônimo.
+#
+# Abra no VS Code com a extensão "REST Client" (humao.rest-client) e clique em
+# "Send Request" acima de cada bloco, NA ORDEM.
+#
+# Antes:
+#   1. npm run db:up && npm run migrate && npm run seed
+#   2. npm run demo:registros   (contas demo1/demo2/demo3@phytora.test)
+#   3. npm run dev
+#   4. Troque @senha abaixo pelo DEMO_SENHA do .env.
+#
+# demo1 e demo2 são anônimas (aparecem pelo centro do município); demo3 não.
+# A área usada cobre a região de Santa Maria/RS.
+
+@base = http://localhost:3080
+@senha = COLE_AQUI_O_DEMO_SENHA
+@area = norte=-29.3&sul=-30.1&leste=-53.2&oeste=-54.4
+
+### 1. Login com a conta demo1 (anônima)
+# @name demo
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo1@phytora.test", "senha": "{{senha}}", "device_id": "smoke-mapa" }
+
+@token = {{demo.response.body.access_token}}
+
+### 2. Feed dos últimos 30 dias com saudáveis → 200, { registros: [...], truncado: false }
+# Cada item: id_registro, doenca {chave, nome} | null, cultura, data_registro,
+# confianca, foto_url, precisao ("exato" | "municipio"), localizacao, municipio.
+# Nenhum id_user, id_terreno, top_predicoes ou precisao_gps_m.
+GET {{base}}/registros?{{area}}&dias=30&saudaveis=true
+Authorization: Bearer {{token}}
+
+### 3. Só 7 dias → menos registros, todos da última semana
+GET {{base}}/registros?{{area}}&dias=7&saudaveis=true
+Authorization: Bearer {{token}}
+
+### 4. Só ferrugem → todos com doenca.chave = "ferrugem"
+GET {{base}}/registros?{{area}}&doenca=ferrugem
+Authorization: Bearer {{token}}
+
+### 5. saudaveis=false (padrão) → nenhum item com doenca = null
+GET {{base}}/registros?{{area}}&saudaveis=false
+Authorization: Bearer {{token}}
+
+### 6. Resumo por município → [{ municipio, centro, total }]
+# A soma dos totais é igual à quantidade de pontos do passo 2.
+GET {{base}}/registros/resumo?{{area}}&dias=30&saudaveis=true
+Authorization: Bearer {{token}}
+
+### 7. A foto de um registro abre sem login (troque pelo foto_url do passo 2)
+GET {{base}}/fotos/COLE/O/CAMINHO.jpg
+
+# --- Privacidade -------------------------------------------------------------
+# Pegue no banco um registro da demo1 e o centro do município dele:
+#   docker exec phytora-db psql -U phytora -d phytora -c "
+#     select r.id_registro, ST_Y(r.localizacao) lat, ST_X(r.localizacao) lng,
+#            ST_Y(m.centro) clat, ST_X(m.centro) clng
+#       from registro_doenca r join usuario u using (id_user)
+#       join municipio m using (codigo_ibge)
+#      where u.email = 'demo1@phytora.test' and not r.inconclusivo limit 1"
+# e troque as variáveis abaixo.
+
+@lat = -29.70
+@lng = -53.79
+@clat = -29.72
+@clng = -53.81
+
+### P1/P8. No passo 2, esse registro tem precisao "municipio" e localizacao = (clat, clng)
+
+### P3. Caixa minúscula em volta do PONTO EXATO → o registro NÃO aparece
+# (sem isso, estreitar a área revelaria a lavoura de uma conta anônima)
+GET {{base}}/registros?norte={{lat}}&sul={{lat}}&leste={{lng}}&oeste={{lng}}&saudaveis=true
+Authorization: Bearer {{token}}
+# ATENÇÃO: norte = lat + 0.0005, sul = lat - 0.0005 (idem leste/oeste). O
+# REST Client não faz conta: edite os valores à mão antes de enviar.
+
+### P4. Caixa minúscula em volta do CENTRO DO MUNICÍPIO → o registro aparece
+GET {{base}}/registros?norte={{clat}}&sul={{clat}}&leste={{clng}}&oeste={{clng}}&saudaveis=true
+Authorization: Bearer {{token}}
+
+### P5. Desligar o modo anônimo → no passo P3 o registro passa a sair "exato"
+PATCH {{base}}/auth/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "modo_anonimo": false }
+
+### P5b. Religar (deixar a demo1 anônima de novo)
+PATCH {{base}}/auth/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "modo_anonimo": true }
+
+# --- Entrada inválida ----------------------------------------------------------
+
+### 8. Sem token → 401
+GET {{base}}/registros?{{area}}
+
+### 9. Sem norte → 400 com detalhes no campo "norte"
+GET {{base}}/registros?sul=-30&leste=-53&oeste=-54
+Authorization: Bearer {{token}}
+
+### 10. norte menor que sul → 400
+GET {{base}}/registros?norte=-31&sul=-30.1&leste=-53.2&oeste=-54.4
+Authorization: Bearer {{token}}
+
+### 11. Área de 3° nos pontos → 400 "Área grande demais (máximo 2°)"
+GET {{base}}/registros?norte=-28&sul=-31&leste=-52&oeste=-55
+Authorization: Bearer {{token}}
+
+### 12. A mesma área no resumo → 200 (máximo 12°)
+GET {{base}}/registros/resumo?norte=-28&sul=-31&leste=-52&oeste=-55
+Authorization: Bearer {{token}}
+
+### 13. dias=10 → 400 (só 7, 14 ou 30)
+GET {{base}}/registros?{{area}}&dias=10
+Authorization: Bearer {{token}}
+
+### 14. doenca desconhecida → 400
+GET {{base}}/registros?{{area}}&doenca=xyz
+Authorization: Bearer {{token}}

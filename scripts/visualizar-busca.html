@@ -1,0 +1,327 @@
+<!doctype html>
+<!--
+  Visualizador da busca geográfica (etapa 6). SÓ PARA DESENVOLVIMENTO.
+
+  Abra este arquivo direto no navegador (duplo clique), com a API rodando
+  (npm run dev) e os dados de demonstração criados (npm run demo:registros).
+  Ele chama GET /registros e GET /registros/resumo exatamente como o app,
+  e desenha o resultado num mapa do OpenStreetMap, sem depender do Google Maps.
+
+  - Pontos cheios: registros de contas não anônimas (ponto exato).
+  - Círculo tracejado com número: registros de contas anônimas, no centro do
+    município (nunca no ponto exato).
+  - Mapa afastado (> 0,45° de altura) ou mais de 300 pontos: panorama por município.
+  - "Teste de triangulação": clique no mapa para buscar só numa caixa de
+    ~100 m em volta do clique. Em cima de uma lavoura anônima não pode aparecer
+    nada; no centro do município, aparece.
+
+  O token fica só na memória da página.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phytora — busca geográfica</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    --fundo: #f6f5f1; --superficie: #ffffff; --texto: #1f2a24; --secundario: #5c675f;
+    --borda: #d9ddd6; --primaria: #2f6b4f; --perigo: #b3261e; --aviso: #8a5a00;
+    --ferrugem: #D9661F; --mancha_alvo: #5B3A93; --mosaico: #1F7A9C; --septoria: #6E4A1E; --saudavel: #5E7A69;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--texto); background: var(--fundo); }
+  body { display: grid; grid-template-columns: 340px 1fr; }
+  aside { overflow-y: auto; padding: 16px; background: var(--superficie); border-right: 1px solid var(--borda); display: flex; flex-direction: column; gap: 14px; }
+  #mapa { height: 100%; }
+  h1 { font-size: 18px; margin: 0; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--secundario); margin: 0 0 6px; }
+  section { display: flex; flex-direction: column; gap: 6px; }
+  label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--secundario); }
+  input, select, button { font: inherit; padding: 6px 8px; border: 1px solid var(--borda); border-radius: 6px; background: var(--superficie); color: var(--texto); }
+  button { cursor: pointer; background: var(--primaria); color: #fff; border-color: var(--primaria); }
+  button.secundario { background: var(--superficie); color: var(--primaria); }
+  button[aria-pressed="true"] { background: var(--perigo); border-color: var(--perigo); color: #fff; }
+  .linha { display: flex; gap: 6px; align-items: center; }
+  .linha > * { flex: 1; }
+  .check { flex-direction: row; align-items: center; gap: 6px; color: var(--texto); font-size: 13px; }
+  .num { font-size: 22px; font-weight: 600; }
+  .legenda span { display: inline-flex; align-items: center; gap: 4px; margin: 0 8px 4px 0; font-size: 12px; }
+  .bola { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  #erro { color: var(--perigo); white-space: pre-wrap; font-size: 12px; }
+  #ultima { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--secundario); word-break: break-all; }
+  .aviso { color: var(--aviso); font-size: 12px; }
+  .rotulo-municipio { background: var(--superficie); border: 2px dashed currentColor; border-radius: 12px; padding: 0 6px; font-weight: 600; font-size: 12px; white-space: nowrap; }
+  .rotulo-panorama { background: var(--primaria); color: #fff; border-radius: 14px; padding: 2px 8px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 3px #0004; }
+  .popup img { width: 160px; border-radius: 6px; display: block; margin-top: 6px; }
+  @media (max-width: 720px) { body { grid-template-columns: 1fr; grid-template-rows: auto 60vh; } aside { border-right: 0; border-bottom: 1px solid var(--borda); } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Phytora · busca geográfica</h1>
+
+  <section id="secao-login">
+    <h2>Conta</h2>
+    <label>API <input id="api" value="http://localhost:3080"></label>
+    <label>E-mail <input id="email" value="demo1@phytora.test" autocomplete="off"></label>
+    <label>Senha (DEMO_SENHA do .env) <input id="senha" type="password" autocomplete="off"></label>
+    <button id="entrar">Entrar</button>
+    <div id="conta" class="aviso"></div>
+  </section>
+
+  <section>
+    <h2>Filtros</h2>
+    <div class="linha">
+      <label>Período
+        <select id="dias"><option value="7">7 dias</option><option value="14">14 dias</option><option value="30" selected>30 dias</option></select>
+      </label>
+      <label>Doença
+        <select id="doenca">
+          <option value="">todas</option><option value="ferrugem">Ferrugem</option><option value="mancha_alvo">Mancha-alvo</option>
+          <option value="mosaico">Mosaico</option><option value="septoria">Septoria</option>
+        </select>
+      </label>
+    </div>
+    <label class="check"><input id="saudaveis" type="checkbox" checked> Mostrar folhas saudáveis</label>
+    <label>Modo
+      <select id="modo"><option value="auto">automático (como o app)</option><option value="pontos">sempre pontos</option><option value="panorama">sempre panorama</option></select>
+    </label>
+  </section>
+
+  <section>
+    <h2>Resultado</h2>
+    <div class="linha"><div><div class="num" id="total">–</div><div id="tipo" class="aviso">faça login</div></div></div>
+    <div id="detalhe"></div>
+    <div id="ultima"></div>
+    <div id="erro"></div>
+  </section>
+
+  <section>
+    <h2>Privacidade</h2>
+    <button id="triangular" class="secundario" aria-pressed="false">Teste de triangulação: desligado</button>
+    <div id="tri" class="aviso">Ligue e clique no mapa: a busca é feita só numa caixa de ~100 m em volta do clique.</div>
+  </section>
+
+  <section class="legenda">
+    <h2>Legenda</h2>
+    <div>
+      <span><i class="bola" style="background:var(--ferrugem)"></i>Ferrugem</span>
+      <span><i class="bola" style="background:var(--mancha_alvo)"></i>Mancha-alvo</span>
+      <span><i class="bola" style="background:var(--mosaico)"></i>Mosaico</span>
+      <span><i class="bola" style="background:var(--septoria)"></i>Septoria</span>
+      <span><i class="bola" style="border:2px solid var(--saudavel)"></i>Saudável</span>
+    </div>
+    <div style="font-size:12px;color:var(--secundario)">Ponto cheio = ponto exato. Círculo tracejado = conta anônima, no centro do município. Retângulo cinza = área pedida à API.</div>
+  </section>
+</aside>
+<div id="mapa"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+  // Mesmos valores do app (features/mapa/constantes.ts) e da API.
+  const LIMIAR_PANORAMA = 0.45;
+  const MAX_GRAUS_PONTOS = 2;
+  const MAX_GRAUS_RESUMO = 12;
+  const RAIO_APROXIMADO_M = 3500;
+  const MARGEM = 0.15;
+  const CORES = { ferrugem: '#D9661F', mancha_alvo: '#5B3A93', mosaico: '#1F7A9C', septoria: '#6E4A1E', saudavel: '#5E7A69' };
+
+  const $ = (id) => document.getElementById(id);
+  let token = null;
+  let triangulando = false;
+  let busca = 0;
+
+  const mapa = L.map('mapa').setView([-29.70, -53.80], 10);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; colaboradores do OpenStreetMap',
+  }).addTo(mapa);
+  const camada = L.layerGroup().addTo(mapa);
+
+  function api() { return $('api').value.replace(/\/$/, ''); }
+
+  function escapar(texto) {
+    return String(texto).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  }
+
+  function areaVisivel() {
+    const b = mapa.getBounds();
+    const meiaLat = ((b.getNorth() - b.getSouth()) / 2) * (1 + MARGEM);
+    const meiaLng = ((b.getEast() - b.getWest()) / 2) * (1 + MARGEM);
+    const c = b.getCenter();
+    return { norte: c.lat + meiaLat, sul: c.lat - meiaLat, leste: c.lng + meiaLng, oeste: c.lng - meiaLng };
+  }
+
+  function limitar(area, max) {
+    // A API recusa áreas maiores que o máximo: corta em volta do centro.
+    const cLat = (area.norte + area.sul) / 2, cLng = (area.leste + area.oeste) / 2;
+    const meiaLat = Math.min((area.norte - area.sul) / 2, max / 2 - 1e-6);
+    const meiaLng = Math.min((area.leste - area.oeste) / 2, max / 2 - 1e-6);
+    return { norte: cLat + meiaLat, sul: cLat - meiaLat, leste: cLng + meiaLng, oeste: cLng - meiaLng };
+  }
+
+  function consulta(area) {
+    const p = new URLSearchParams({
+      norte: area.norte.toFixed(6), sul: area.sul.toFixed(6), leste: area.leste.toFixed(6), oeste: area.oeste.toFixed(6),
+      dias: $('dias').value, saudaveis: String($('saudaveis').checked),
+    });
+    if ($('doenca').value) p.set('doenca', $('doenca').value);
+    return p.toString();
+  }
+
+  async function pedir(caminho) {
+    const inicio = performance.now();
+    const resposta = await fetch(api() + caminho, { headers: { authorization: 'Bearer ' + token } });
+    const corpo = await resposta.json().catch(() => null);
+    const ms = Math.round(performance.now() - inicio);
+    $('ultima').textContent = `GET ${caminho} → ${resposta.status} em ${ms} ms`;
+    if (!resposta.ok) {
+      const detalhes = corpo && corpo.detalhes ? '\n' + corpo.detalhes.map((d) => `${d.campo}: ${d.mensagem}`).join('\n') : '';
+      throw new Error(`${resposta.status} ${corpo ? corpo.error : ''}${detalhes}`);
+    }
+    return corpo;
+  }
+
+  function desenharArea(area, cor = '#666') {
+    L.rectangle([[area.sul, area.oeste], [area.norte, area.leste]], { color: cor, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(camada);
+  }
+
+  function popup(r) {
+    const doenca = r.doenca ? r.doenca.nome : 'Folha saudável';
+    const local = r.precisao === 'exato' ? 'ponto exato' : `só o município (${escapar(r.municipio.nome)}/${escapar(r.municipio.uf)})`;
+    return `<div class="popup"><strong>${escapar(doenca)}</strong><br>` +
+      `${new Date(r.data_registro).toLocaleString('pt-BR')}<br>` +
+      `confiança ${(r.confianca * 100).toFixed(0)}% · ${escapar(r.cultura)}<br>` +
+      `localização: ${local}<br><code>${escapar(r.id_registro.slice(0, 8))}</code>` +
+      `<img src="${escapar(api() + r.foto_url)}" alt="foto da folha"></div>`;
+  }
+
+  function desenharPontos(registros) {
+    const grupos = new Map();
+    for (const r of registros) {
+      const chave = r.doenca ? r.doenca.chave : 'saudavel';
+      const cor = CORES[chave] || '#333';
+      if (r.precisao === 'exato') {
+        L.circleMarker([r.localizacao.latitude, r.localizacao.longitude], {
+          radius: 7, color: cor, weight: 2, fillColor: cor, fillOpacity: r.doenca ? 0.9 : 0,
+        }).bindPopup(popup(r)).addTo(camada);
+      } else {
+        const g = `${r.municipio.codigo_ibge}:${chave}`;
+        if (!grupos.has(g)) grupos.set(g, { cor, r, lista: [] });
+        grupos.get(g).lista.push(r);
+      }
+    }
+    for (const { cor, r, lista } of grupos.values()) {
+      const centro = [r.localizacao.latitude, r.localizacao.longitude];
+      L.circle(centro, { radius: RAIO_APROXIMADO_M, color: cor, weight: 2, dashArray: '6 6', fillOpacity: 0.06 }).addTo(camada);
+      L.marker(centro, {
+        icon: L.divIcon({ className: '', html: `<div class="rotulo-municipio" style="color:${cor}">${lista.length}</div>`, iconSize: null }),
+      }).bindPopup(lista.slice(0, 5).map(popup).join('<hr>') + (lista.length > 5 ? `<p>+${lista.length - 5}</p>` : '')).addTo(camada);
+    }
+  }
+
+  function desenharResumo(resumos) {
+    for (const m of resumos) {
+      L.marker([m.centro.latitude, m.centro.longitude], {
+        icon: L.divIcon({ className: '', html: `<div class="rotulo-panorama">${m.total}</div>`, iconSize: null }),
+      }).bindPopup(`<strong>${escapar(m.municipio.nome)}/${escapar(m.municipio.uf)}</strong><br>${m.total} registro(s)`)
+        .on('click', () => mapa.setView([m.centro.latitude, m.centro.longitude], 12))
+        .addTo(camada);
+    }
+  }
+
+  async function atualizar() {
+    if (!token || triangulando) return;
+    const minha = ++busca;
+    const area = areaVisivel();
+    const altura = area.norte - area.sul;
+    let panorama = $('modo').value === 'panorama' || ($('modo').value === 'auto' && altura > LIMIAR_PANORAMA);
+    $('erro').textContent = '';
+    try {
+      let registros = null, resumos = null, truncado = false, pedida;
+      if (!panorama) {
+        pedida = limitar(area, MAX_GRAUS_PONTOS);
+        const feed = await pedir('/registros?' + consulta(pedida));
+        truncado = feed.truncado;
+        if (truncado && $('modo').value === 'auto') panorama = true; else registros = feed.registros;
+      }
+      if (panorama) {
+        pedida = limitar(area, MAX_GRAUS_RESUMO);
+        resumos = await pedir('/registros/resumo?' + consulta(pedida));
+      }
+      if (minha !== busca) return;
+      camada.clearLayers();
+      desenharArea(pedida);
+      if (registros) {
+        desenharPontos(registros);
+        const exatos = registros.filter((r) => r.precisao === 'exato').length;
+        $('total').textContent = registros.length;
+        $('tipo').textContent = truncado ? 'pontos (truncado em 300)' : 'pontos';
+        $('detalhe').textContent = `${exatos} com ponto exato · ${registros.length - exatos} só pelo município`;
+      } else {
+        desenharResumo(resumos);
+        $('total').textContent = resumos.reduce((s, m) => s + m.total, 0);
+        $('tipo').textContent = truncado ? 'panorama (havia mais de 300 pontos)' : 'panorama por município';
+        $('detalhe').textContent = `${resumos.length} município(s) com registros`;
+      }
+    } catch (e) {
+      if (minha === busca) $('erro').textContent = e.message;
+    }
+  }
+
+  async function triangular(evento) {
+    if (!triangulando || !token) return;
+    const d = 0.0005;
+    const { lat, lng } = evento.latlng;
+    const caixa = { norte: lat + d, sul: lat - d, leste: lng + d, oeste: lng - d };
+    camada.clearLayers();
+    desenharArea(caixa, '#b3261e');
+    L.circleMarker([lat, lng], { radius: 3, color: '#b3261e' }).addTo(camada);
+    $('erro').textContent = '';
+    try {
+      const feed = await pedir('/registros?' + consulta(caixa));
+      desenharPontos(feed.registros);
+      const n = feed.registros.length;
+      $('total').textContent = n;
+      $('tipo').textContent = 'caixa de ~100 m';
+      $('tri').textContent = n === 0
+        ? 'Nada nesta caixa. Em cima de uma lavoura anônima, é o esperado: a busca usa só o centro do município.'
+        : `${n} registro(s) nesta caixa: ${feed.registros.filter((r) => r.precisao === 'municipio').length} anônimo(s) (só aparecem se a caixa pega o centro do município).`;
+    } catch (e) {
+      $('erro').textContent = e.message;
+    }
+  }
+
+  $('entrar').addEventListener('click', async () => {
+    $('erro').textContent = '';
+    try {
+      const resposta = await fetch(api() + '/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: $('email').value, senha: $('senha').value, device_id: 'visualizador-busca' }),
+      });
+      const corpo = await resposta.json();
+      if (!resposta.ok) throw new Error(corpo.error || resposta.status);
+      token = corpo.access_token;
+      $('senha').value = '';
+      $('conta').textContent = `Entrou como ${corpo.usuario ? corpo.usuario.email : $('email').value}. O token vale 15 min; depois, entre de novo.`;
+      atualizar();
+    } catch (e) {
+      $('erro').textContent = 'Login: ' + e.message + (String(e.message).includes('Failed to fetch') ? '\nA API está rodando (npm run dev)?' : '');
+    }
+  });
+
+  $('triangular').addEventListener('click', () => {
+    triangulando = !triangulando;
+    $('triangular').setAttribute('aria-pressed', String(triangulando));
+    $('triangular').textContent = `Teste de triangulação: ${triangulando ? 'ligado' : 'desligado'}`;
+    if (!triangulando) atualizar();
+  });
+
+  for (const id of ['dias', 'doenca', 'saudaveis', 'modo']) $(id).addEventListener('change', atualizar);
+  mapa.on('moveend', atualizar);
+  mapa.on('click', triangular);
+</script>
+</body>
+</html>

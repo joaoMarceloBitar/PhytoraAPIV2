@@ -1,0 +1,136 @@
+# Roteiro de teste manual dos comentários nas ocorrências do mapa.
+#
+# Abra no VS Code com a extensão "REST Client" (humao.rest-client) e clique em
+# "Send Request" acima de cada bloco, NA ORDEM.
+#
+# Antes:
+#   1. npm run db:up && npm run migrate && npm run seed
+#   2. npm run demo:registros   (contas demo1/demo2/demo3@phytora.test)
+#   3. npm run dev
+#   4. Troque @senha abaixo pelo DEMO_SENHA do .env.
+#   5. Pegue no banco um registro CONCLUSIVO e um INCONCLUSIVO da demo3:
+#        docker exec phytora-db psql -U phytora -d phytora -c "
+#          select r.id_registro, r.inconclusivo from registro_doenca r
+#            join usuario u on u.id_user = r.id_user
+#           where u.email = 'demo3@phytora.test'
+#           order by r.inconclusivo, r.data_registro desc limit 1;"
+#      (troque "order by r.inconclusivo" por "order by r.inconclusivo desc"
+#      para pegar o inconclusivo) e cole em @registro e @inconclusivo.
+#
+# demo3 registrou a ocorrência (papel "autor_registro"); demo1 é o vizinho
+# (papel "produtor"). Nenhuma resposta traz nome ou id_user.
+
+@base = http://localhost:3080
+@senha = COLE_AQUI_O_DEMO_SENHA
+@registro = COLE_AQUI_O_ID_DO_REGISTRO_CONCLUSIVO
+@inconclusivo = COLE_AQUI_O_ID_DO_REGISTRO_INCONCLUSIVO
+@area = norte=-29.3&sul=-30.1&leste=-53.2&oeste=-54.4
+
+### Login da demo3 (autora do registro)
+# @name autora
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo3@phytora.test", "senha": "{{senha}}", "device_id": "smoke-comentarios-1" }
+
+### Login da demo1 (vizinho)
+# @name vizinho
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo1@phytora.test", "senha": "{{senha}}", "device_id": "smoke-comentarios-2" }
+
+@tokenAutora = {{autora.response.body.access_token}}
+@tokenVizinho = {{vizinho.response.body.access_token}}
+
+### 1. Vizinho lista os comentários → 200, { comentarios: [] } (num banco recém-criado)
+GET {{base}}/registros/{{registro}}/comentarios
+Authorization: Bearer {{tokenVizinho}}
+
+### 2. Vizinho comenta → 201, papel "produtor", meu true
+# @name doVizinho
+POST {{base}}/registros/{{registro}}/comentarios
+Authorization: Bearer {{tokenVizinho}}
+Content-Type: application/json
+
+{ "texto": "Vi a mesma mancha na lavoura do lado, parece ferrugem mesmo." }
+
+@comentarioVizinho = {{doVizinho.response.body.id_comentario}}
+
+### 3. Autora comenta no próprio registro → 201, papel "autor_registro", meu true
+POST {{base}}/registros/{{registro}}/comentarios
+Authorization: Bearer {{tokenAutora}}
+Content-Type: application/json
+
+{ "texto": "  Obrigada, vou aplicar fungicida esta semana.  " }
+
+### 4. Vizinho lista → os dois em ordem cronológica; o da autora com meu false
+# e texto sem os espaços das pontas. Nenhum nome nem id_user.
+GET {{base}}/registros/{{registro}}/comentarios
+Authorization: Bearer {{tokenVizinho}}
+
+### 5a. Texto vazio → 400, detalhes[0].campo = "texto"
+POST {{base}}/registros/{{registro}}/comentarios
+Authorization: Bearer {{tokenVizinho}}
+Content-Type: application/json
+
+{ "texto": "" }
+
+### 5b. Só espaços → 400 no campo texto
+POST {{base}}/registros/{{registro}}/comentarios
+Authorization: Bearer {{tokenVizinho}}
+Content-Type: application/json
+
+{ "texto": "     " }
+
+### 5c. Sem o campo → 400 no campo texto
+POST {{base}}/registros/{{registro}}/comentarios
+Authorization: Bearer {{tokenVizinho}}
+Content-Type: application/json
+
+{}
+
+### 5d. 501 caracteres → 400 "O comentário pode ter até 500 caracteres."
+POST {{base}}/registros/{{registro}}/comentarios
+Authorization: Bearer {{tokenVizinho}}
+Content-Type: application/json
+
+{ "texto": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+
+### 6. Sem token → 401
+GET {{base}}/registros/{{registro}}/comentarios
+
+### 7a. Registro inconclusivo → 404 "Ocorrência não encontrada."
+POST {{base}}/registros/{{inconclusivo}}/comentarios
+Authorization: Bearer {{tokenVizinho}}
+Content-Type: application/json
+
+{ "texto": "Isso deveria ser recusado." }
+
+### 7b. Id que não existe → 404
+GET {{base}}/registros/00000000-0000-0000-0000-000000000000/comentarios
+Authorization: Bearer {{tokenVizinho}}
+
+### 7c. Id que nem é UUID → 404 (e não 500)
+GET {{base}}/registros/abc/comentarios
+Authorization: Bearer {{tokenVizinho}}
+
+### 8. Autora tenta excluir o comentário do vizinho → 404, e ele continua lá
+DELETE {{base}}/comentarios/{{comentarioVizinho}}
+Authorization: Bearer {{tokenAutora}}
+
+### 9a. Vizinho exclui o próprio → 204
+DELETE {{base}}/comentarios/{{comentarioVizinho}}
+Authorization: Bearer {{tokenVizinho}}
+
+### 9b. Excluir de novo → 404
+DELETE {{base}}/comentarios/{{comentarioVizinho}}
+Authorization: Bearer {{tokenVizinho}}
+
+### 10. Feed do mapa → o registro traz total_comentarios = 1 (só o da autora sobrou)
+GET {{base}}/registros?{{area}}&dias=30&saudaveis=true
+Authorization: Bearer {{tokenVizinho}}
+
+### 11. O diagnóstico salvo não mudou (mesma classe, confiança e top_predicoes)
+GET {{base}}/registros/{{registro}}
+Authorization: Bearer {{tokenAutora}}
