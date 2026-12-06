@@ -3,16 +3,10 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-// Sobe dois níveis a partir deste arquivo para chegar na raiz do projeto.
-// Funciona tanto rodando via tsx (src/config/) quanto compilado (dist/config/),
-// porque src/ e dist/ ficam na mesma profundidade.
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
-// Caminho absoluto de propósito: o CLI do knex roda com o diretório de trabalho
-// em src/db/, então "dotenv/config" (que procura no cwd) não acharia o arquivo.
 dotenv.config({ path: path.join(PROJECT_ROOT, '.env') });
 
-// Variáveis sem default seguro: se faltarem ou forem inválidas, a API não sobe.
 const authSchema = z.object({
   JWT_SECRET: z
     .string({ error: 'JWT_SECRET não definido no .env' })
@@ -41,11 +35,9 @@ export const env = {
 
   RUNTIME_DIR: path.join(PROJECT_ROOT, '.runtime'),
   UPLOAD_DIR: path.join(PROJECT_ROOT, '.runtime', 'uploads'),
-  // Fotos dos registros, guardadas de vez (as de UPLOAD_DIR são temporárias).
   FOTOS_DIR: process.env.FOTOS_DIR ?? path.join(PROJECT_ROOT, '.runtime', 'fotos'),
   WORKER_SCRIPT: path.join(PROJECT_ROOT, 'python', 'inference_worker.py'),
 
-  // As mesmas variáveis alimentam o docker-compose.yml e a conexão da API.
   DB: {
     host: process.env.POSTGRES_HOST ?? 'localhost',
     port: Number(process.env.POSTGRES_PORT ?? 5432),
@@ -56,8 +48,6 @@ export const env = {
 
   AUTH: auth.data,
 
-  // Abaixo desta confiança o registro é salvo como inconclusivo: o dono vê,
-  // mas fica fora do mapa público e do cálculo de risco.
   REGISTRO_CONFIANCA_MINIMA: Number(process.env.REGISTRO_CONFIANCA_MINIMA ?? 0.6),
 
   WORKER_STARTUP_TIMEOUT_MS: 30_000,

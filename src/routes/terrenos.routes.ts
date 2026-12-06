@@ -18,5 +18,4 @@ terrenosRoutes.get('/terrenos', exigirAutenticacao, assincrono(getTerrenos));
 terrenosRoutes.post('/terrenos', exigirAutenticacao, validar(terrenoInput), assincrono(postTerreno));
 terrenosRoutes.get('/terrenos/:id', exigirAutenticacao, assincrono(getTerreno));
 terrenosRoutes.put('/terrenos/:id', exigirAutenticacao, validar(terrenoInput), assincrono(putTerreno));
-// Arquiva: os registros de doença feitos no terreno continuam no mapa.
 terrenosRoutes.delete('/terrenos/:id', exigirAutenticacao, assincrono(deleteTerreno));

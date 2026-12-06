@@ -8,7 +8,6 @@ import type { UsuarioAutenticado } from '../types/auth.types';
 
 const ALGORITMO = 'HS256';
 
-/** Access token: JWT curto, verificado sem consultar o banco. */
 export function gerarAccessToken(idUser: string): string {
   return jwt.sign({}, env.AUTH.JWT_SECRET, {
     algorithm: ALGORITMO,
@@ -36,19 +35,10 @@ export function verificarAccessToken(token: string): UsuarioAutenticado {
   }
 }
 
-/**
- * Refresh token: valor aleatório opaco (não é JWT). Só a sessão no banco
- * diz se ele vale — é isso que permite revogar e rotacionar.
- */
 export function gerarRefreshToken(): string {
   return crypto.randomBytes(32).toString('base64url');
 }
 
-/**
- * SHA-256 e não bcrypt: o token tem 256 bits aleatórios, então força bruta
- * é inviável de qualquer jeito, e o hash determinístico permite achar a
- * sessão por índice.
- */
 export function hashRefreshToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }

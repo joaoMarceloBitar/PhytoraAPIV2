@@ -8,7 +8,6 @@ export async function getComentarios(req: Request, res: Response): Promise<Respo
   return res.json(await comentarioService.listar(id, req.usuario!.id_user));
 }
 
-/** O corpo já chega validado por `validar(comentarioInput)`. */
 export async function postComentario(req: Request, res: Response): Promise<Response> {
   const id = idDaRota(req, 'id', 'Ocorrência não encontrada.');
   const comentario = await comentarioService.comentar(id, req.body, req.usuario!.id_user);

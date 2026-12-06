@@ -20,10 +20,6 @@ function paraComentarioOutput(linha: ComentarioLinha, idUser: string): Comentari
   };
 }
 
-/**
- * Só há comentários em ocorrências que o mapa mostra. Inconclusivo e
- * anônimo sem município dão 404, como um id que não existe.
- */
 async function exigirRegistroNoMapa(idRegistro: string): Promise<void> {
   if (!(await registroEstaNoMapa(idRegistro))) {
     throw new ErroNaoEncontrado(REGISTRO_NAO_ENCONTRADO);
@@ -36,7 +32,6 @@ export async function listar(idRegistro: string, idUser: string): Promise<Coment
   return { comentarios: linhas.map((linha) => paraComentarioOutput(linha, idUser)) };
 }
 
-/** Comentar não altera o diagnóstico salvo: só grava o texto. */
 export async function comentar(
   idRegistro: string,
   dados: ComentarioInput,
@@ -47,10 +42,6 @@ export async function comentar(
   return paraComentarioOutput(linha, idUser);
 }
 
-/**
- * Cada um exclui só os próprios comentários. O de outra pessoa dá 404, e não
- * 403, para não revelar que existe (como `GET /registros/:id`).
- */
 export async function excluir(idComentario: string, idUser: string): Promise<void> {
   const apagados = await excluirComentarioDoUsuario(idComentario, idUser);
   if (apagados === 0) throw new ErroNaoEncontrado('Comentário não encontrado.');

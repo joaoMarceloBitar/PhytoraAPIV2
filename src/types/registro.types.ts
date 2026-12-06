@@ -4,7 +4,6 @@ import type { MunicipioResumo } from './terreno.types';
 export type OrigemLocalizacao = 'gps' | 'terreno';
 export type OrigemFoto = 'camera' | 'galeria';
 
-/** Registro como o repository devolve, com cultura, doença e município juntados. */
 export interface RegistroLinha {
   id_registro: string;
   id_user: string;
@@ -29,7 +28,6 @@ export interface RegistroLinha {
   data_registro: Date;
 }
 
-/** O que o service grava; o repository monta o ponto e a data. */
 export interface NovoRegistro {
   id_user: string;
   id_terreno: string;
@@ -49,19 +47,16 @@ export interface NovoRegistro {
   codigo_ibge: string | null;
 }
 
-/** Filtro do feed do mapa, já validado. */
 export interface FiltroFeed {
   norte: number;
   sul: number;
   leste: number;
   oeste: number;
   dias: number;
-  /** Chave do modelo (`doenca.chave_modelo`); ausente = todas. */
   doenca?: string;
   saudaveis: boolean;
 }
 
-/** Registro do feed público, com a posição exibida já resolvida no banco. */
 export interface RegistroPublicoLinha {
   id_registro: string;
   data_registro: Date;
@@ -72,7 +67,6 @@ export interface RegistroPublicoLinha {
   doenca_nome: string | null;
   modo_anonimo: boolean;
   municipio: MunicipioResumo | null;
-  /** Posição exibida (exata ou centro do município). */
   latitude: number;
   longitude: number;
   total_comentarios: number;

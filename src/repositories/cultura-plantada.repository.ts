@@ -17,10 +17,6 @@ function comNomeDaCultura(conexao: Knex): Knex.QueryBuilder {
     );
 }
 
-/**
- * Culturas dos terrenos informados. Ativas primeiro (por nome da cultura);
- * encerradas da mais recente para a mais antiga.
- */
 export async function listarCulturasDosTerrenos(
   idsTerreno: string[],
   opcoes: { apenasAtivas: boolean },
@@ -35,10 +31,6 @@ export async function listarCulturasDosTerrenos(
   return consulta;
 }
 
-/**
- * Cultura plantada de um terreno ativo do usuário. `undefined` se não existir,
- * se o terreno for de outra pessoa ou estiver arquivado — tudo vira 404.
- */
 export async function buscarCulturaPlantadaDoUsuario(
   idCulturaPlantada: string,
   idUser: string,
@@ -87,10 +79,6 @@ export async function atualizarCulturaPlantada(
   await db('cultura_plantada').where({ id_cultura_plantada: idCulturaPlantada }).update(dados);
 }
 
-/**
- * Encerra a cultura se ela ainda estiver ativa. Devolve `false` se já estava
- * encerrada (inclusive por outra requisição no meio do caminho).
- */
 export async function encerrarCulturaPlantada(
   idCulturaPlantada: string,
   encerradaEm: string,
@@ -102,7 +90,6 @@ export async function encerrarCulturaPlantada(
   return alteradas === 1;
 }
 
-/** Usado ao arquivar o terreno: encerra todas as culturas ativas dele. */
 export async function encerrarCulturasAtivasDoTerreno(
   idTerreno: string,
   encerradaEm: string,

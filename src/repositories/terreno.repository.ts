@@ -15,7 +15,6 @@ interface TerrenoBruto {
   municipio_uf: string | null;
 }
 
-/** Dados gravados de um terreno, já com o município resolvido. */
 export interface DadosTerreno {
   nome: string;
   area_hectares: number | null;
@@ -28,7 +27,6 @@ function paraLinha(bruto: TerrenoBruto): TerrenoLinha {
   return {
     id_terreno: bruto.id_terreno,
     nome: bruto.nome,
-    // `decimal` chega como texto do driver, para não perder precisão.
     area_hectares: bruto.area_hectares === null ? null : Number(bruto.area_hectares),
     latitude: bruto.latitude,
     longitude: bruto.longitude,
@@ -41,11 +39,9 @@ function paraLinha(bruto: TerrenoBruto): TerrenoLinha {
 }
 
 function ponto(conexao: Knex, dados: { latitude: number; longitude: number }): Knex.Raw {
-  // Atenção à ordem: ST_MakePoint recebe (longitude, latitude).
   return conexao.raw('ST_SetSRID(ST_MakePoint(?, ?), 4326)', [dados.longitude, dados.latitude]);
 }
 
-/** Terrenos ativos (não arquivados) dos quais o usuário participa. */
 function terrenosAtivosDoUsuario(conexao: Knex, idUser: string): Knex.QueryBuilder {
   return conexao('terreno as t')
     .join('terreno_usuario as tu', 'tu.id_terreno', 't.id_terreno')
@@ -81,17 +77,10 @@ export async function buscarTerrenoAtivoDoUsuario(
   return bruto && paraLinha(bruto);
 }
 
-/**
- * Serializa as escritas de terrenos de um mesmo usuário até o fim da transação.
- * Sem isso, dois cadastros simultâneos com o mesmo nome passariam juntos pela
- * checagem de nome repetido (o nome fica em `terreno` e o dono em
- * `terreno_usuario`, então não dá para ter um índice único que cubra os dois).
- */
 export async function travarTerrenosDoUsuario(idUser: string, trx: Knex.Transaction): Promise<void> {
   await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`terrenos:${idUser}`]);
 }
 
-/** Nome comparado sem diferenciar maiúsculas, só entre os terrenos ativos. */
 export async function existeTerrenoAtivoComNome(
   idUser: string,
   nome: string,
@@ -105,7 +94,6 @@ export async function existeTerrenoAtivoComNome(
   return (await consulta.first()) !== undefined;
 }
 
-/** Cria o terreno e o usuário como proprietário dele. Devolve o id. */
 export async function criarTerreno(
   dados: DadosTerreno,
   idUser: string,

@@ -28,8 +28,6 @@ culturasPlantadasRoutes.put(
   validar(editarCulturaPlantadaInput),
   assincrono(putCulturaPlantada),
 );
-// Rota própria (e não um PUT com `encerrada_em`) porque não existe o caminho
-// de volta: cultura encerrada não reabre.
 culturasPlantadasRoutes.post(
   '/culturas-plantadas/:id/encerrar',
   exigirAutenticacao,

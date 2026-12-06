@@ -4,7 +4,6 @@ export async function up(knex: Knex): Promise<void> {
   await knex.schema.createTable('registro_doenca', (tabela) => {
     tabela.uuid('id_registro').primary().defaultTo(knex.raw('gen_random_uuid()'));
 
-    // Quem capturou a foto.
     tabela
       .uuid('id_user')
       .notNullable()
@@ -24,8 +23,6 @@ export async function up(knex: Knex): Promise<void> {
       .inTable('cultura_plantada')
       .onDelete('CASCADE');
 
-    // Nulo quando a inferência classifica a folha como saudável:
-    // o registro continua sendo útil (evidência de ausência de doença).
     tabela
       .uuid('id_doenca')
       .nullable()
@@ -33,7 +30,6 @@ export async function up(knex: Knex): Promise<void> {
       .inTable('doenca')
       .onDelete('RESTRICT');
 
-    // Pode diferir do centro do terreno (é onde a foto foi tirada).
     tabela.specificType('localizacao', 'geometry(Point, 4326)').notNullable();
     tabela.text('foto_url').notNullable();
     tabela.specificType('confianca_inferencia', 'double precision').notNullable();
@@ -50,7 +46,6 @@ export async function up(knex: Knex): Promise<void> {
     'CREATE INDEX registro_doenca_localizacao_idx ON registro_doenca USING GIST (localizacao)',
   );
 
-  // A regra de risco filtra por "mesma doença nos últimos N dias".
   await knex.raw(
     'CREATE INDEX registro_doenca_doenca_data_idx ON registro_doenca (id_doenca, data_registro DESC)',
   );

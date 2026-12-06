@@ -1,7 +1,6 @@
 import { db } from '../db/knex';
 import type { ComentarioLinha, NovoComentario } from '../types/comentario.types';
 
-/** Comentários da ocorrência, do mais antigo para o mais novo. */
 export async function listarComentariosDoRegistro(idRegistro: string): Promise<ComentarioLinha[]> {
   const resultado = await db.raw<{ rows: ComentarioLinha[] }>(
     `SELECT co.id_comentario, co.id_user, co.texto, co.criado_em,
@@ -15,7 +14,6 @@ export async function listarComentariosDoRegistro(idRegistro: string): Promise<C
   return resultado.rows;
 }
 
-/** Grava e devolve o comentário já com o papel calculado. */
 export async function criarComentario(dados: NovoComentario): Promise<ComentarioLinha> {
   const resultado = await db.raw<{ rows: ComentarioLinha[] }>(
     `INSERT INTO comentario (id_registro, id_user, texto)
@@ -28,7 +26,6 @@ export async function criarComentario(dados: NovoComentario): Promise<Comentario
   return resultado.rows[0]!;
 }
 
-/** Apaga o comentário só se for de `idUser`. Devolve quantos apagou (0 ou 1). */
 export async function excluirComentarioDoUsuario(
   idComentario: string,
   idUser: string,

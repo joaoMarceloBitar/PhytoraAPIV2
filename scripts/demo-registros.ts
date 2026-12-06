@@ -1,20 +1,3 @@
-/**
- * Dados de DEMONSTRAÇÃO para o mapa (etapa 6): contas, terrenos com soja e
- * registros de doença espalhados em volta de Santa Maria/RS nos últimos 30 dias.
- *
- *   npm run demo:registros   cria (não faz nada se as contas já existirem)
- *   npm run demo:limpar      apaga as contas @phytora.test e tudo delas
- *
- * É um script, e não um seed, de propósito: `npm run seed` roda todos os seeds
- * e encheria qualquer banco de dado falso.
- *
- * Precisa de DEMO_SENHA no .env (a senha das contas de demonstração) e de uma
- * foto de folha: DEMO_FOTO, scripts/folha-teste.jpg ou a primeira imagem de
- * .runtime/uploads/. A mesma foto serve para todos os registros.
- *
- * Contas: demo1 e demo2 em modo anônimo (aparecem pelo centro do município),
- * demo3 não (aparece pelo ponto exato).
- */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -38,20 +21,18 @@ const CONTAS = [
   { email: `demo3${DOMINIO}`, nome: 'Demonstração Três', modo_anonimo: false },
 ];
 
-// Municípios da região de Santa Maria, com o peso de cada um no sorteio.
 const MUNICIPIOS: { codigo_ibge: string; peso: number }[] = [
-  { codigo_ibge: '4316907', peso: 6 }, // Santa Maria
-  { codigo_ibge: '4310538', peso: 2 }, // Itaara
-  { codigo_ibge: '4320651', peso: 2 }, // Silveira Martins
-  { codigo_ibge: '4319125', peso: 1 }, // São Martinho da Serra
-  { codigo_ibge: '4306379', peso: 2 }, // Dilermando de Aguiar
-  { codigo_ibge: '4315503', peso: 1 }, // Restinga Sêca
-  { codigo_ibge: '4318432', peso: 1 }, // São João do Polêsine
-  { codigo_ibge: '4310751', peso: 1 }, // Ivorá
-  { codigo_ibge: '4319406', peso: 1 }, // São Pedro do Sul
+  { codigo_ibge: '4316907', peso: 6 },
+  { codigo_ibge: '4310538', peso: 2 },
+  { codigo_ibge: '4320651', peso: 2 },
+  { codigo_ibge: '4319125', peso: 1 },
+  { codigo_ibge: '4306379', peso: 2 },
+  { codigo_ibge: '4315503', peso: 1 },
+  { codigo_ibge: '4318432', peso: 1 },
+  { codigo_ibge: '4310751', peso: 1 },
+  { codigo_ibge: '4319406', peso: 1 },
 ];
 
-/** Gerador pseudoaleatório com semente: os mesmos dados a cada execução. */
 function mulberry32(semente: number) {
   let a = semente;
   return () => {
@@ -72,7 +53,6 @@ function sortearPeso<T extends { peso: number }>(itens: T[]): T {
   return itens[0]!;
 }
 
-/** Desloca um ponto até `km` em direção aleatória. */
 function deslocar(lat: number, lng: number, km: number) {
   const angulo = aleatorio() * 2 * Math.PI;
   const distancia = Math.sqrt(aleatorio()) * km;
@@ -82,7 +62,6 @@ function deslocar(lat: number, lng: number, km: number) {
   };
 }
 
-// Ferrugem é a mais comum na safra; um terço são folhas saudáveis.
 function sortearClasse(): string {
   const r = aleatorio();
   if (r < 0.34) return 'ferrugem';
@@ -146,7 +125,6 @@ async function criar(): Promise<void> {
     ).map((m) => [m.codigo_ibge, m]),
   );
 
-  // Uma cópia da foto, no armazenamento de verdade (o salvar move o arquivo).
   const temporario = path.join(os.tmpdir(), `phytora-demo-${crypto.randomUUID()}.jpg`);
   fs.copyFileSync(acharFoto(), temporario);
   const foto = await armazenamentoFotos.salvar(temporario);
@@ -157,7 +135,6 @@ async function criar(): Promise<void> {
   let inconclusivos = 0;
 
   await db.transaction(async (trx) => {
-    // Cada conta com dois terrenos com soja, em municípios sorteados.
     const culturas: { id_user: string; id_terreno: string; id_cultura_plantada: string; lat: number; lng: number }[] = [];
     for (const conta of CONTAS) {
       const [usuario] = await trx('usuario')
@@ -204,7 +181,6 @@ async function criar(): Promise<void> {
 
     for (let i = 0; i < TOTAL_REGISTROS; i++) {
       const cultura = culturas[Math.floor(aleatorio() * culturas.length)]!;
-      // Foto tirada em algum lugar da lavoura (até 1,5 km do ponto do terreno).
       const ponto = deslocar(cultura.lat, cultura.lng, 1.5);
       const municipio = await buscarMunicipioDoPonto(ponto.latitude, ponto.longitude, trx);
       const classe = sortearClasse();
@@ -255,9 +231,6 @@ async function limpar(): Promise<void> {
   const fotos = await db('registro_doenca').whereIn('id_user', usuarios).distinct().pluck<string[]>('foto_url');
   const terrenos = await db('terreno_usuario').whereIn('id_user', usuarios).pluck<string[]>('id_terreno');
 
-  // registro_doenca.id_user e comentario.id_user são RESTRICT: registros e
-  // comentários saem antes das contas. Comentários de outras pessoas nos
-  // registros demo saem junto com eles (CASCADE).
   await db.transaction(async (trx) => {
     await trx('comentario').whereIn('id_user', usuarios).delete();
     await trx('registro_doenca').whereIn('id_user', usuarios).delete();

@@ -36,8 +36,6 @@ export function tratadorDeErros(
     });
   }
 
-  // Erros do upload (ex: arquivo grande demais) e JSON malformado no corpo
-  // são culpa de quem chamou — mantém o 400 que a v1 já devolvia.
   if (erro instanceof MulterError) {
     return res.status(400).json({ ok: false, error: erro.message });
   }

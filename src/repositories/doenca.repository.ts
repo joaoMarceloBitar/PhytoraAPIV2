@@ -1,6 +1,5 @@
 import { db } from '../db/knex';
 
-/** Doença da cultura cuja `chave_modelo` é a classe devolvida pela CNN. */
 export async function buscarDoencaPorClasse(
   idCultura: string,
   chaveModelo: string,

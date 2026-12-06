@@ -1,22 +1,4 @@
 <!doctype html>
-<!--
-  Visualizador da busca geográfica (etapa 6). SÓ PARA DESENVOLVIMENTO.
-
-  Abra este arquivo direto no navegador (duplo clique), com a API rodando
-  (npm run dev) e os dados de demonstração criados (npm run demo:registros).
-  Ele chama GET /registros e GET /registros/resumo exatamente como o app,
-  e desenha o resultado num mapa do OpenStreetMap, sem depender do Google Maps.
-
-  - Pontos cheios: registros de contas não anônimas (ponto exato).
-  - Círculo tracejado com número: registros de contas anônimas, no centro do
-    município (nunca no ponto exato).
-  - Mapa afastado (> 0,45° de altura) ou mais de 300 pontos: panorama por município.
-  - "Teste de triangulação": clique no mapa para buscar só numa caixa de
-    ~100 m em volta do clique. Em cima de uma lavoura anônima não pode aparecer
-    nada; no centro do município, aparece.
-
-  O token fica só na memória da página.
--->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -119,7 +101,6 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
-  // Mesmos valores do app (features/mapa/constantes.ts) e da API.
   const LIMIAR_PANORAMA = 0.45;
   const MAX_GRAUS_PONTOS = 2;
   const MAX_GRAUS_RESUMO = 12;
@@ -154,7 +135,6 @@
   }
 
   function limitar(area, max) {
-    // A API recusa áreas maiores que o máximo: corta em volta do centro.
     const cLat = (area.norte + area.sul) / 2, cLng = (area.leste + area.oeste) / 2;
     const meiaLat = Math.min((area.norte - area.sul) / 2, max / 2 - 1e-6);
     const meiaLng = Math.min((area.leste - area.oeste) / 2, max / 2 - 1e-6);

@@ -23,8 +23,6 @@ import { emTransacao } from '../repositories/transacao';
 import type { TerrenoLinha } from '../types/terreno.types';
 import { hoje, paraCulturaPlantadaOutput } from './cultura-plantada.service';
 
-// Terreno de outro usuário responde igual a um que não existe (404, não 403):
-// a resposta não revela que aquele id existe.
 const TERRENO_NAO_ENCONTRADO = 'Terreno não encontrado.';
 
 function nomeRepetido(nome: string): ErroConflito {
@@ -46,7 +44,6 @@ function paraTerrenoOutput(
   };
 }
 
-/** Terrenos ativos do usuário em ordem alfabética, com as culturas ativas. */
 export async function listar(idUser: string): Promise<TerrenoOutput[]> {
   const terrenos = await listarTerrenosAtivosDoUsuario(idUser);
   const culturas = await listarCulturasDosTerrenos(
@@ -54,8 +51,6 @@ export async function listar(idUser: string): Promise<TerrenoOutput[]> {
     { apenasAtivas: true },
   );
 
-  // Ordenado aqui, e não no SQL, para seguir as regras do português
-  // (acentos e maiúsculas não mudam a posição).
   terrenos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
 
   return terrenos.map((terreno) =>
@@ -108,7 +103,6 @@ export async function criar(dados: TerrenoInput, idUser: string): Promise<Terren
   return buscar(idTerreno, idUser);
 }
 
-/** PUT com o objeto completo. O município é recalculado se o ponto mudou. */
 export async function atualizar(
   idTerreno: string,
   dados: TerrenoInput,
@@ -147,10 +141,6 @@ export async function atualizar(
   return buscar(idTerreno, idUser);
 }
 
-/**
- * "Excluir" no app. O terreno some das listas, as culturas ativas são
- * encerradas hoje, e os registros de doença feitos nele continuam no mapa.
- */
 export async function arquivar(idTerreno: string, idUser: string): Promise<void> {
   await emTransacao(async (trx) => {
     await travarTerrenosDoUsuario(idUser, trx);

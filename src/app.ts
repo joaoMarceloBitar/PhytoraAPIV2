@@ -12,8 +12,6 @@ export function criarApp(): Express {
   app.use(cors());
   app.use(express.json({ limit: '15mb' }));
 
-  // Fotos dos registros. Públicas de propósito (vão para o mapa), com nome
-  // aleatório e conteúdo que nunca muda: o cliente pode guardar em cache.
   app.use(ROTA_FOTOS, express.static(env.FOTOS_DIR, { immutable: true, maxAge: '365d' }));
 
   app.use(routes);

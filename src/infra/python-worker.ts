@@ -12,11 +12,6 @@ interface RequisicaoPendente {
   timeout: NodeJS.Timeout;
 }
 
-/**
- * Mantém o processo Python vivo entre requisições (carregar o modelo .pth é caro).
- * Protocolo: uma requisição JSON por linha no stdin, uma resposta JSON por linha no stdout,
- * correlacionadas por um id.
- */
 class PythonWorker {
   private processo: ChildProcessWithoutNullStreams | null = null;
   private pronto = false;

@@ -25,10 +25,6 @@ export async function seed(knex: Knex): Promise<void> {
     zlib.gunzipSync(fs.readFileSync(ARQUIVO)).toString('utf8'),
   ) as MunicipioJson[];
 
-  // A simplificação da malha pode gerar polígonos inválidos (auto-interseção),
-  // e o ST_Covers falha neles. ST_MakeValid corrige; o CollectionExtract(…, 3)
-  // descarta linhas/pontos que a correção às vezes produz; ST_Multi padroniza
-  // tudo como MultiPolygon.
   const GEOMETRIA =
     'ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(?), 4326)), 3))';
 
@@ -39,7 +35,6 @@ export async function seed(knex: Knex): Promise<void> {
       nome: municipio.nome,
       uf: municipio.uf,
       geometria: knex.raw(GEOMETRIA, [geojson]),
-      // Onde o município aparece no mapa (ver migration municipio_centro).
       centro: knex.raw(`ST_PointOnSurface(${GEOMETRIA})`, [geojson]),
     };
   });

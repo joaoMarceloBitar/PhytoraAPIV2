@@ -34,7 +34,6 @@ export async function seed(knex: Knex): Promise<void> {
     codigo: estacao.codigo,
     nome: estacao.nome,
     uf: estacao.uf,
-    // Atenção à ordem: ST_MakePoint recebe (longitude, latitude).
     localizacao: knex.raw('ST_SetSRID(ST_MakePoint(?, ?), 4326)', [
       estacao.longitude,
       estacao.latitude,

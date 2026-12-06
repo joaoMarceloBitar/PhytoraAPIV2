@@ -4,9 +4,6 @@ import type { TerrenoInput } from '../dtos/terreno.dto';
 import * as terrenoService from '../services/terreno.service';
 import { idDaRota } from './parametros';
 
-// O corpo já chega validado e tipado pelo middleware `validar(schema)`, e
-// `req.usuario` pelo `exigirAutenticacao`.
-
 const idTerreno = (req: Request) => idDaRota(req, 'id', 'Terreno não encontrado.');
 
 export async function getTerrenos(req: Request, res: Response): Promise<Response> {

@@ -12,7 +12,6 @@ import { validar } from '../middlewares/validar.middleware';
 
 export const comentariosRoutes = Router();
 
-// Só quem está logado lê e escreve comentários.
 comentariosRoutes.get('/registros/:id/comentarios', exigirAutenticacao, assincrono(getComentarios));
 comentariosRoutes.post(
   '/registros/:id/comentarios',

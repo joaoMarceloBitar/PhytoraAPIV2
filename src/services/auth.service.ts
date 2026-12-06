@@ -34,8 +34,6 @@ import {
 
 const CUSTO_BCRYPT = 12;
 
-// Hash de uma senha qualquer, usado quando o email não existe: o login gasta
-// o mesmo tempo nos dois casos, sem revelar pelo cronômetro quem tem conta.
 const HASH_FICTICIO = bcrypt.hashSync('senha-que-nao-existe', CUSTO_BCRYPT);
 
 const CREDENCIAIS_INVALIDAS = 'Email ou senha inválidos.';
@@ -84,8 +82,6 @@ export async function registrar(dados: RegistrarInput): Promise<AuthOutput> {
       modo_anonimo: dados.modo_anonimo,
     });
   } catch (erro) {
-    // Dois cadastros simultâneos com o mesmo email passam pela checagem acima;
-    // o índice único do banco barra o segundo (23505 = unique_violation).
     if ((erro as { code?: string }).code === '23505') {
       throw new ErroConflito('Já existe uma conta com este email.');
     }
@@ -109,17 +105,11 @@ export async function login(dados: LoginInput): Promise<AuthOutput> {
   return abrirSessao(usuario, dados.device_id);
 }
 
-/**
- * Troca um refresh token válido por um par novo (rotação). O token usado
- * deixa de valer; se ele for apresentado de novo, a sessão é derrubada.
- */
 export async function renovar(refreshToken: string): Promise<RefreshOutput> {
   const hash = hashRefreshToken(refreshToken);
   const sessao = await buscarSessaoPorHash(hash);
 
   if (!sessao) {
-    // Token já rotacionado sendo reapresentado: alguém tem uma cópia dele.
-    // Derruba a sessão — o dono legítimo terá que logar de novo, o invasor também.
     const sessaoComprometida = await buscarSessaoPorHashAnterior(hash);
     if (sessaoComprometida) {
       await apagarSessao(sessaoComprometida.id_sessao);
@@ -141,7 +131,6 @@ export async function renovar(refreshToken: string): Promise<RefreshOutput> {
   });
 
   if (!rotacionou) {
-    // Outra requisição rotacionou este mesmo token entre a busca e o update.
     throw new ErroNaoAutorizado(SESSAO_INVALIDA);
   }
 
@@ -151,24 +140,18 @@ export async function renovar(refreshToken: string): Promise<RefreshOutput> {
   };
 }
 
-/** Encerra a sessão do dispositivo. Token desconhecido não é erro: o resultado é o mesmo. */
 export async function logout(refreshToken: string): Promise<void> {
   await apagarSessaoPorHash(hashRefreshToken(refreshToken));
 }
 
 export async function buscarPerfil(idUser: string): Promise<UsuarioOutput> {
   const usuario = await buscarUsuarioPorId(idUser);
-  // Conta apagada com token ainda válido: 401 (e não 404) faz o app deslogar.
   if (!usuario) {
     throw new ErroNaoAutorizado('Usuário não encontrado.');
   }
   return paraUsuarioOutput(usuario);
 }
 
-/**
- * Muda o modo anônimo da conta. Vale para todos os registros da pessoa, antigos
- * e novos, porque a exibição lê a configuração da conta na hora de mostrar.
- */
 export async function atualizarPerfil(
   idUser: string,
   dados: AtualizarPerfilInput,

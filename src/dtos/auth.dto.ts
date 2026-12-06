@@ -1,15 +1,11 @@
 import { z } from 'zod';
 
-// --- Campos reutilizados ---------------------------------------------------
-
 const email = z
   .string({ error: 'Email é obrigatório.' })
   .trim()
   .toLowerCase()
   .pipe(z.email('Email inválido.'));
 
-// O bcrypt só considera os primeiros 72 bytes da senha e ignora o resto em
-// silêncio — por isso o limite é em bytes (acentos ocupam 2), não caracteres.
 const senha = z
   .string({ error: 'Senha é obrigatória.' })
   .min(8, 'A senha precisa ter pelo menos 8 caracteres.')
@@ -31,8 +27,6 @@ const modoAnonimo = z.boolean({
   error: 'Escolha como seus diagnósticos aparecem no mapa.',
 });
 
-// --- Input -----------------------------------------------------------------
-
 export const registrarInput = z.object({
   nome: z
     .string({ error: 'Nome é obrigatório.' })
@@ -42,16 +36,12 @@ export const registrarInput = z.object({
   email,
   senha,
   device_id: deviceId,
-  // Escolha obrigatória no cadastro, sem valor padrão: é a concordância
-  // explícita com a forma como os diagnósticos aparecem no mapa.
   modo_anonimo: modoAnonimo,
 });
 export type RegistrarInput = z.infer<typeof registrarInput>;
 
 export const loginInput = z.object({
   email,
-  // No login não se aplica a regra de tamanho: a mensagem tem que ser sempre
-  // "email ou senha inválidos", sem dar pista sobre a senha.
   senha: z.string({ error: 'Senha é obrigatória.' }).min(1, 'Senha é obrigatória.'),
   device_id: deviceId,
 });
@@ -69,8 +59,6 @@ export const atualizarPerfilInput = z.object({
   modo_anonimo: modoAnonimo,
 });
 export type AtualizarPerfilInput = z.infer<typeof atualizarPerfilInput>;
-
-// --- Output ----------------------------------------------------------------
 
 export interface UsuarioOutput {
   id_user: string;

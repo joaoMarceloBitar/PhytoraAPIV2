@@ -1,7 +1,6 @@
 node_modules/
 npm-debug.log*
 
-# Saída do build TypeScript
 dist/
 
 .venv/
@@ -16,11 +15,8 @@ Thumbs.db
 .env
 .env.local
 
-# Artefatos de runtime (uploads temporários de imagens)
 .runtime/
 
-# Configs locais do Claude Code (mantém só as skills versionadas)
 .claude/*
 !.claude/skills
-# Foto local usada pelo scripts/smoke-registros.http
 scripts/folha-teste.jpg

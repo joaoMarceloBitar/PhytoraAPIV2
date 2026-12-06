@@ -1,13 +1,5 @@
 import type { Knex } from 'knex';
 
-/**
- * Só a soja tem doenças cadastradas porque só ela tem modelo treinado hoje.
- * `chave_modelo` precisa bater exatamente com a classe devolvida pela CNN
- * (ver "Classes carregadas" no boot da API).
- *
- * A classe "saudavel" do modelo não vira linha aqui: quando a inferência
- * classifica a folha como saudável, o registro é salvo com id_doenca nulo.
- */
 const DOENCAS_POR_CULTURA: Record<string, { nome: string; chave_modelo: string }[]> = {
   soja: [
     { nome: 'Ferrugem Asiática', chave_modelo: 'ferrugem' },

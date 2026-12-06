@@ -1,18 +1,8 @@
-/**
- * Baixa o catálogo de estações automáticas do INMET e salva em
- * src/db/seeds/data/estacoes-inmet.json, que é o que o seed consome.
- *
- * Rodar com: npm run inmet:estacoes
- *
- * O catálogo muda pouco (estações novas/desativadas), por isso fica versionado
- * como JSON em vez de ser buscado na API a cada seed.
- */
 import fs from 'node:fs';
 import path from 'node:path';
 
 const URL_ESTACOES = 'https://apitempo.inmet.gov.br/estacoes/T';
 
-// A API do INMET devolve corpo vazio sem User-Agent.
 const USER_AGENT = 'Phytora/2.0 (projeto academico)';
 
 const DESTINO = path.resolve(
@@ -83,7 +73,6 @@ async function main(): Promise<void> {
       data_inicio_operacao: estacao.DT_INICIO_OPERACAO,
       data_fim_operacao: estacao.DT_FIM_OPERACAO,
     }))
-    // Sem coordenada a estação é inútil para o lookup espacial.
     .filter(
       (estacao): estacao is EstacaoInmet =>
         estacao.latitude !== null && estacao.longitude !== null,

@@ -1,17 +1,5 @@
 import type { Knex } from 'knex';
 
-/**
- * Etapa 5: o diagnóstico vira registro.
- *
- * `usuario.modo_anonimo` é uma configuração da conta, lida na hora de exibir:
- * ligada, os registros da pessoa aparecem para os outros só pelo município;
- * desligada, pelo ponto exato. O ponto exato é sempre guardado (o cálculo de
- * risco usa). Contas que já existiam começam anônimas, a opção que protege.
- *
- * Em `registro_doenca` entram o município (para a exibição anônima) e o que
- * ajuda a auditar o diagnóstico depois. A tabela ainda está vazia, por isso
- * as colunas novas podem nascer obrigatórias.
- */
 export async function up(knex: Knex): Promise<void> {
   await knex.schema.alterTable('usuario', (tabela) => {
     tabela.boolean('modo_anonimo').notNullable().defaultTo(true);
@@ -24,9 +12,7 @@ export async function up(knex: Knex): Promise<void> {
       .references('codigo_ibge')
       .inTable('municipio')
       .onDelete('RESTRICT');
-    // Classe exata devolvida pela CNN (inclui "saudavel", que não é doença).
     tabela.text('classe_modelo').notNullable();
-    // Abaixo do limiar de confiança: visível ao dono, fora do mapa e do risco.
     tabela.boolean('inconclusivo').notNullable();
     tabela.jsonb('top_predicoes').notNullable();
     tabela.text('versao_modelo').notNullable();
@@ -43,7 +29,6 @@ export async function up(knex: Knex): Promise<void> {
         CHECK (origem_foto IN ('camera', 'galeria'))
   `);
 
-  // Diagnósticos de um terreno, do mais recente para o mais antigo.
   await knex.raw(
     'CREATE INDEX registro_doenca_terreno_data_idx ON registro_doenca (id_terreno, data_registro DESC)',
   );

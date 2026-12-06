@@ -12,7 +12,6 @@ export async function up(knex: Knex): Promise<void> {
       .defaultTo(knex.fn.now());
   });
 
-  // Índice espacial: sem ele, ST_DWithin varre a tabela inteira.
   await knex.raw('CREATE INDEX terreno_localizacao_idx ON terreno USING GIST (localizacao)');
 }
 

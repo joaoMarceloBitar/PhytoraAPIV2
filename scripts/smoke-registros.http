@@ -1,15 +1,3 @@
-# Roteiro de teste manual dos registros de doença e do modo anônimo (etapa 5).
-#
-# Abra no VS Code com a extensão "REST Client" (humao.rest-client) e clique em
-# "Send Request" acima de cada bloco, NA ORDEM.
-#
-# Antes:
-#   1. npm run db:up && npm run migrate && npm run seed && npm run dev
-#   2. Copie uma foto de folha de soja para scripts/folha-teste.jpg
-#      (fica fora do git, ver .gitignore).
-# Para repetir do zero: npm run db:reset && npm run migrate && npm run seed
-# (ou troque os emails dos passos 1 e 2.)
-
 @base = http://localhost:3080
 
 ### 1. Cadastro sem escolher o modo anônimo → 400 no campo modo_anonimo
@@ -190,7 +178,3 @@ Content-Type: image/jpeg
 < ./folha-teste.jpg
 ------Phytora--
 
-# Conferir no banco:
-#   docker exec phytora-db psql -U phytora -d phytora -c "select classe_modelo, inconclusivo, origem_foto, origem_localizacao, codigo_ibge, foto_url from registro_doenca"
-#   docker exec phytora-db psql -U phytora -d phytora -c "select email, modo_anonimo from usuario"
-# Nenhum temporário deve sobrar em .runtime/uploads depois dos erros.

@@ -7,7 +7,6 @@ export async function up(knex: Knex): Promise<void> {
       .primary()
       .defaultTo(knex.raw('gen_random_uuid()'));
 
-    // Destinatário: dono de um terreno próximo ao registro que disparou o alerta.
     tabela
       .uuid('id_user')
       .notNullable()

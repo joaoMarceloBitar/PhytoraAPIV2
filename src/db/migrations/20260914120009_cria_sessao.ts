@@ -10,11 +10,7 @@ export async function up(knex: Knex): Promise<void> {
       .inTable('usuario')
       .onDelete('CASCADE');
 
-    // Só o hash (SHA-256) do refresh token é guardado — o token em si vive no
-    // dispositivo. Determinístico de propósito, para a sessão ser buscada por índice.
     tabela.text('refresh_token_hash').notNullable().unique();
-    // Hash do token substituído na última rotação. Se ele reaparecer, alguém
-    // está usando um token velho (provável roubo) e a sessão é derrubada.
     tabela.text('refresh_token_hash_anterior').unique();
     tabela.text('device_id').notNullable();
     tabela
@@ -23,7 +19,6 @@ export async function up(knex: Knex): Promise<void> {
       .defaultTo(knex.fn.now());
     tabela.timestamp('expira_em', { useTz: true }).notNullable();
 
-    // Uma sessão por dispositivo: login no mesmo aparelho substitui a anterior.
     tabela.unique(['id_user', 'device_id']);
   });
 }

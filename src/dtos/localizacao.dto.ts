@@ -1,12 +1,5 @@
 import { z } from 'zod';
 
-/**
- * Ponto geográfico na fronteira da API, no mesmo formato do `expo-location` e
- * do `react-native-maps`. A ordem (longitude, latitude) do PostGIS fica só nos
- * repositories.
- *
- * Sem restringir ao Brasil: só os limites válidos de coordenada.
- */
 export const localizacaoSchema = z.object(
   {
     latitude: z

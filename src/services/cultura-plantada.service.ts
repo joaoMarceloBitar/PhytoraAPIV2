@@ -17,21 +17,14 @@ import {
 import { buscarTerrenoAtivoDoUsuario } from '../repositories/terreno.repository';
 import type { CulturaPlantadaLinha } from '../types/terreno.types';
 
-// O "hoje" das regras de data é o do Brasil, não o do servidor: perto da
-// meia-noite os dois podem estar em dias diferentes.
 const FUSO = 'America/Sao_Paulo';
 
 const CULTURA_NAO_ENCONTRADA = 'Cultura plantada não encontrada.';
 
-/** Data de hoje no Brasil, em `AAAA-MM-DD` (o locale en-CA formata assim). */
 export function hoje(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: FUSO }).format(new Date());
 }
 
-/**
- * Safra a partir da data de plantio: julho a dezembro abre a safra daquele ano
- * (`2025/2026`); janeiro a junho pertence à safra que começou no ano anterior.
- */
 export function calcularSafra(dataPlantio: string): string {
   const ano = Number(dataPlantio.slice(0, 4));
   const mes = Number(dataPlantio.slice(5, 7));
@@ -49,7 +42,6 @@ export function paraCulturaPlantadaOutput(linha: CulturaPlantadaLinha): CulturaP
   };
 }
 
-// Datas em `AAAA-MM-DD` comparam certo como texto.
 function exigirPlantioAteHoje(dataPlantio: string): void {
   if (dataPlantio > hoje()) {
     throw new ErroDeCampo('data_plantio', 'A data de plantio não pode ser no futuro.');
@@ -90,8 +82,6 @@ export async function adicionar(
       safra: dados.safra ?? calcularSafra(dados.data_plantio),
     });
   } catch (erro) {
-    // Dois cadastros simultâneos passam pela checagem acima; o índice único
-    // parcial `cultura_plantada_ativa_unica` barra o segundo.
     if ((erro as { code?: string }).code === '23505') {
       throw new ErroConflito(repetida);
     }
@@ -125,7 +115,6 @@ export async function editar(
   return buscarSaida(idCulturaPlantada);
 }
 
-/** Encerra a cultura. Não existe o caminho de volta: encerrada não reabre. */
 export async function encerrar(
   idCulturaPlantada: string,
   dados: EncerrarCulturaPlantadaInput,

@@ -1,25 +1,11 @@
-/**
- * Baixa a malha de municípios do IBGE (contornos) e os nomes/UFs, junta tudo
- * e salva em src/db/seeds/data/municipios-ibge.json.gz, que é o que o seed consome.
- *
- * Rodar com: npm run ibge:municipios
- *
- * Mesmo raciocínio do catálogo do INMET: a malha muda raramente, então fica
- * versionada em vez de ser buscada a cada seed. Compactada porque o JSON puro
- * tem ~12 MB.
- */
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-// Qualidade "intermediaria" (~100 pontos por município). A "minima" erra o
-// município de terrenos a algumas centenas de metros da divisa.
 const URL_MALHA =
   'https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR' +
   '?intrarregiao=municipio&formato=application/vnd.geo%2Bjson&qualidade=intermediaria';
 
-// A malha só traz o código; nome e UF vêm da API de localidades.
-// "nivelado" devolve cada município numa linha plana, com a UF já resolvida.
 const URL_LOCALIDADES =
   'https://servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivelado';
 
@@ -48,7 +34,6 @@ export interface MunicipioIbge {
   codigo_ibge: string;
   nome: string;
   uf: string;
-  /** Geometria GeoJSON (Polygon ou MultiPolygon), em longitude/latitude. */
   geometria: FeatureMalha['geometry'];
 }
 
@@ -89,8 +74,6 @@ async function main(): Promise<void> {
     });
   }
 
-  // Municípios criados depois da última malha publicada existem na API de
-  // localidades mas ainda não têm contorno: ficam de fora até a malha nova.
   const codigosNaMalha = new Set(municipios.map((m) => m.codigo_ibge));
   const semContorno = localidades
     .filter((l) => !codigosNaMalha.has(String(l['municipio-id'])))

@@ -11,13 +11,11 @@ export interface ResultadoInferencia {
   topPredictions: PredicaoTopK[];
 }
 
-/** Requisição enviada ao worker Python (um JSON por linha no stdin). */
 export interface RequisicaoWorker {
   id: string;
   imagePath: string;
 }
 
-/** Mensagens que o worker Python escreve no stdout (um JSON por linha). */
 export type MensagemWorker =
   | {
       status: 'ready';

@@ -8,7 +8,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phytora}
       POSTGRES_DB: ${POSTGRES_DB:-phytora}
     ports:
-      # 5433 no host para não colidir com um PostgreSQL instalado nativamente.
       - '${POSTGRES_PORT:-5433}:5432'
     volumes:
       - phytora-db-data:/var/lib/postgresql/data

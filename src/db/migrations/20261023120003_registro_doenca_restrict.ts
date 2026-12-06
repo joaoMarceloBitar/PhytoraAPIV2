@@ -1,10 +1,5 @@
 import type { Knex } from 'knex';
 
-/**
- * Com CASCADE, apagar um terreno ou uma cultura plantada apagaria os registros
- * de doença feitos neles, que são dados públicos do mapa. O app arquiva em vez
- * de apagar; o RESTRICT garante isso também no banco.
- */
 export async function up(knex: Knex): Promise<void> {
   await knex.schema.alterTable('registro_doenca', (tabela) => {
     tabela.dropForeign(['id_terreno']);

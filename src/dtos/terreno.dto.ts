@@ -3,10 +3,6 @@ import { z } from 'zod';
 import type { CulturaPlantadaOutput } from './cultura-plantada.dto';
 import { type Localizacao, localizacaoSchema } from './localizacao.dto';
 
-// --- Input -----------------------------------------------------------------
-
-// Serve para o POST e para o PUT: o PUT recebe o objeto completo.
-// Área ausente ou nula = não informada.
 export const terrenoInput = z.object({
   nome: z
     .string({ error: 'Nome é obrigatório.' })
@@ -23,15 +19,12 @@ export const terrenoInput = z.object({
 });
 export type TerrenoInput = z.infer<typeof terrenoInput>;
 
-// --- Output ----------------------------------------------------------------
-
 export interface MunicipioOutput {
   codigo_ibge: string;
   nome: string;
   uf: string;
 }
 
-/** Como o terreno aparece na lista. */
 export interface TerrenoOutput {
   id_terreno: string;
   nome: string;
@@ -42,7 +35,6 @@ export interface TerrenoOutput {
   culturas_ativas: CulturaPlantadaOutput[];
 }
 
-/** Detalhe do terreno: a lista mais o histórico de culturas encerradas. */
 export interface TerrenoDetalheOutput extends TerrenoOutput {
   culturas_encerradas: CulturaPlantadaOutput[];
 }

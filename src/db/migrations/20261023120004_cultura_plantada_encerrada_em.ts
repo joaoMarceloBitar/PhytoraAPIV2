@@ -1,13 +1,5 @@
 import type { Knex } from 'knex';
 
-/**
- * `encerrada_em` substitui `ativa`: a cultura está ativa enquanto não tem data
- * de encerramento. Uma coluna só não deixa os dois valores se contradizerem, e
- * ainda guarda quando a safra terminou.
- *
- * Data de plantio e safra passam a ser obrigatórias (a tabela ainda está vazia
- * nesta etapa).
- */
 export async function up(knex: Knex): Promise<void> {
   await knex.schema.alterTable('cultura_plantada', (tabela) => {
     tabela.date('encerrada_em').nullable();
@@ -22,8 +14,6 @@ export async function up(knex: Knex): Promise<void> {
     tabela.text('safra').notNullable().alter();
   });
 
-  // A mesma cultura não pode estar ativa duas vezes no mesmo terreno.
-  // Também serve de índice para "culturas ativas do terreno".
   await knex.raw(`
     CREATE UNIQUE INDEX cultura_plantada_ativa_unica
       ON cultura_plantada (id_terreno, id_cultura)

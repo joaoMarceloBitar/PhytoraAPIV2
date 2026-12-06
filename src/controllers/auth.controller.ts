@@ -9,8 +9,6 @@ import type {
 } from '../dtos/auth.dto';
 import * as authService from '../services/auth.service';
 
-// O corpo já chega validado e tipado pelo middleware `validar(schema)`.
-
 export async function postRegistrar(req: Request, res: Response): Promise<Response> {
   const resultado = await authService.registrar(req.body as RegistrarInput);
   return res.status(201).json(resultado);

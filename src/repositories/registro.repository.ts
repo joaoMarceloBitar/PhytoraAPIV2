@@ -62,16 +62,13 @@ export async function criarRegistro(dados: NovoRegistro): Promise<string> {
   const [criado] = await db('registro_doenca')
     .insert({
       ...resto,
-      // Sem stringify, o driver mandaria o array como array do Postgres, não jsonb.
       top_predicoes: JSON.stringify(top_predicoes),
-      // Atenção à ordem: ST_MakePoint recebe (longitude, latitude).
       localizacao: db.raw('ST_SetSRID(ST_MakePoint(?, ?), 4326)', [longitude, latitude]),
     })
     .returning<{ id_registro: string }[]>('id_registro');
   return criado!.id_registro;
 }
 
-/** Registro feito pelo usuário. Por enquanto só quem registrou pode ver. */
 export async function buscarRegistroDoAutor(
   idRegistro: string,
   idUser: string,
@@ -82,7 +79,6 @@ export async function buscarRegistroDoAutor(
   return bruto && paraLinha(bruto);
 }
 
-/** Registros do terreno, do mais recente para o mais antigo. */
 export async function listarRegistrosDoTerreno(
   idTerreno: string,
   limite: number,
@@ -94,10 +90,6 @@ export async function listarRegistrosDoTerreno(
   return linhas.map(paraLinha);
 }
 
-/**
- * Registros do usuário nos últimos `dias`, do mais recente para o mais
- * antigo. Inclui os de terrenos arquivados: o histórico continua dele.
- */
 export async function listarRegistrosDoUsuario(
   idUser: string,
   dias: number,
@@ -111,18 +103,6 @@ export async function listarRegistrosDoUsuario(
   return linhas.map(paraLinha);
 }
 
-// --- Feed público do mapa ----------------------------------------------------
-
-/**
- * Registros que podem aparecer no mapa, com a posição EXIBIDA já resolvida:
- * o ponto exato para contas não anônimas, o centro do município para as
- * anônimas. Todo filtro de área usa a posição exibida, nunca o ponto exato:
- * filtrar pelo ponto exato deixaria triangular a lavoura de uma conta anônima
- * estreitando a área até o registro aparecer e sumir.
- *
- * Anônimo sem município (ponto a mais de 5 km de qualquer município) fica com
- * a posição nula e nunca sai. Inconclusivos nunca saem.
- */
 const REGISTROS_PUBLICOS = `
   WITH publicos AS (
     SELECT r.id_registro,
@@ -161,12 +141,6 @@ function parametrosDoFeed(filtro: FiltroFeed) {
   };
 }
 
-/**
- * A ocorrência aparece no mapa para os outros: existe, não é inconclusiva e
- * tem posição exibida (anônimo sem município não tem). É o critério de
- * `REGISTROS_PUBLICOS` sem os filtros de período, doença e área: os
- * comentários valem para qualquer ocorrência que o mapa pode mostrar.
- */
 export async function registroEstaNoMapa(idRegistro: string): Promise<boolean> {
   const resultado = await db.raw<{ rows: unknown[] }>(
     `SELECT 1
@@ -186,11 +160,9 @@ interface RegistroPublicoBruto
   codigo_ibge: string | null;
   municipio_nome: string | null;
   municipio_uf: string | null;
-  /** count() é bigint, e o driver pg devolve bigint como string. */
   total_comentarios: string;
 }
 
-/** Registros públicos na área, os mais recentes primeiro. */
 export async function listarRegistrosPublicos(
   filtro: FiltroFeed,
   limite: number,
@@ -222,11 +194,6 @@ export async function listarRegistrosPublicos(
   );
 }
 
-/**
- * Quantos registros públicos há em cada município cujo centro está na área.
- * O mesmo conjunto do feed de pontos, contado pelo município do registro (que
- * é onde o anônimo aparece). Registro sem município fica fora da contagem.
- */
 export async function resumirRegistrosPorMunicipio(
   filtro: FiltroFeed,
 ): Promise<ResumoMunicipioLinha[]> {
@@ -258,7 +225,6 @@ export async function resumirRegistrosPorMunicipio(
     municipio: { codigo_ibge: linha.codigo_ibge, nome: linha.nome, uf: linha.uf },
     latitude: linha.latitude,
     longitude: linha.longitude,
-    // count() é bigint, e o driver pg devolve bigint como string.
     total: Number(linha.total),
   }));
 }

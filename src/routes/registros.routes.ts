@@ -14,15 +14,12 @@ import { upload } from '../middlewares/upload.middleware';
 
 export const registrosRoutes = Router();
 
-// Autenticação antes do upload: sem login, a foto nem chega a ser gravada.
 registrosRoutes.post(
   '/registros',
   exigirAutenticacao,
   upload.single('image'),
   assincrono(postRegistro),
 );
-// Feed do mapa. /registros/resumo e /registros/meus antes de /registros/:id,
-// senão "resumo" e "meus" seriam lidos como id.
 registrosRoutes.get('/registros', exigirAutenticacao, assincrono(getFeed));
 registrosRoutes.get('/registros/resumo', exigirAutenticacao, assincrono(getResumo));
 registrosRoutes.get('/registros/meus', exigirAutenticacao, assincrono(getMeusRegistros));

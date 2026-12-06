@@ -1,10 +1,6 @@
 import { db } from '../db/knex';
 import type { Sessao } from '../types/auth.types';
 
-/**
- * Cria a sessão do dispositivo ou, se ele já tinha uma, substitui o token
- * dela — uma sessão por (usuário, dispositivo).
- */
 export async function salvarSessaoDoDispositivo(dados: {
   id_user: string;
   device_id: string;
@@ -32,10 +28,6 @@ export async function buscarSessaoPorHashAnterior(
   return db<Sessao>('sessao').where({ refresh_token_hash_anterior: hash }).first();
 }
 
-/**
- * Troca o token da sessão. Só aplica se o token atual ainda for o esperado —
- * se outra requisição já rotacionou no meio do caminho, devolve `false`.
- */
 export async function rotacionarToken(dados: {
   id_sessao: string;
   hash_atual: string;
